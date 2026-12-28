@@ -7,18 +7,31 @@ import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.tglabs.spotivibe.ui.theme.LocalSvColors
+import com.tglabs.spotivibe.ui.theme.SvColors
+import kotlin.math.roundToInt
+
+/** Jarak antar titik halftone. */
+private val HALFTONE_SPACING = 4.dp
 
 /**
  * Editorial ambient background untuk NowPlayingScreen / KaraokeView.
@@ -42,8 +55,6 @@ fun AmbientBg(
     modifier: Modifier = Modifier,
 ) {
     val sv = LocalSvColors.current
-    val isDark = sv.isDark
-
     Box(modifier = modifier.fillMaxSize()) {
         // ── High contrast: solid bg, skip semua effect ──
         if (highContrast || bitmap == null) {
@@ -54,90 +65,105 @@ fun AmbientBg(
             )
             return
         }
+        BlurredArt(bitmap, sv.isDark)
+        Halftone(sv.isDark)
+        GradientVeil(sv)
+    }
+}
 
-        // ── Layer 1: blurred album art ──
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val blurRadius = if (isDark) 60f else 80f
-                        renderEffect = RenderEffect
-                            .createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
-                            .asComposeRenderEffect()
-                        scaleX = 1.15f
-                        scaleY = 1.15f
-                        alpha = if (isDark) 1f else 0.35f
-                    },
-            )
-        } else {
-            // Pre-S fallback: heavily darken without blur (still better than nothing)
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = 0.18f },
-            )
+/** Layer 1: blurred album art. */
+@Composable
+private fun BlurredArt(bitmap: Bitmap, isDark: Boolean) {
+    val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.graphicsLayer {
+            val blurRadius = if (isDark) 60f else 80f
+            renderEffect = RenderEffect
+                .createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
+                .asComposeRenderEffect()
+            scaleX = 1.15f
+            scaleY = 1.15f
+            alpha = if (isDark) 1f else 0.35f
         }
+    } else {
+        // Pre-S fallback: heavily darken without blur (still better than nothing)
+        Modifier.graphicsLayer { alpha = 0.18f }
+    }
+    Image(
+        bitmap = bitmap.asImageBitmap(),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().then(effect),
+    )
+}
 
-        // ── Layer 2: halftone dot screen ──
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawWithCache {
-                    val dotColor = if (isDark) Color.Black.copy(alpha = 0.55f)
-                                   else Color.Black.copy(alpha = 0.32f)
-                    val spacingPx = 4.dp.toPx()
-                    val dotRadiusPx = (if (isDark) 1f else 0.8f).dp.toPx()
-                    onDrawBehind {
-                        // Draw dots in a grid. Multiply blend simulated via semi-
-                        // opaque black on top — close enough at this density.
-                        var y = 0f
-                        while (y < size.height) {
-                            var x = 0f
-                            while (x < size.width) {
-                                drawCircle(
-                                    color = dotColor,
-                                    radius = dotRadiusPx,
-                                    center = androidx.compose.ui.geometry.Offset(x, y),
-                                )
-                                x += spacingPx
-                            }
-                            y += spacingPx
-                        }
-                    }
-                },
+/**
+ * Layer 2: halftone dot screen. Multiply blend simulated via semi-opaque black
+ * on top — close enough at this density.
+ *
+ * Satu petak kecil diulang oleh shader dan digambar sekali. Menggambar titiknya
+ * satu per satu berarti sekitar 18.000 lingkaran di layar 1080x2400.
+ */
+@Composable
+private fun Halftone(isDark: Boolean) {
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val tile = halftoneTile(
+                    sidePx = halftoneTileSidePx(HALFTONE_SPACING.toPx()),
+                    radiusPx = (if (isDark) 1f else 0.8f).dp.toPx(),
+                    color = Color.Black.copy(alpha = if (isDark) 0.55f else 0.32f),
+                )
+                val dots = ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
+                onDrawBehind { drawRect(dots) }
+            },
+    )
+}
+
+/**
+ * Sisi petak halftone: jarak titik dibulatkan ke piksel utuh, karena bitmap
+ * tidak bisa berukuran pecahan. Minimal 1 supaya bitmapnya selalu sah.
+ */
+internal fun halftoneTileSidePx(spacingPx: Float): Int = spacingPx.roundToInt().coerceAtLeast(1)
+
+/** Seperempat titik di tiap sudut: setelah diulang, titiknya berpusat di kelipatan [sidePx] mulai (0,0). */
+private fun halftoneTile(sidePx: Int, radiusPx: Float, color: Color): ImageBitmap {
+    val tile = ImageBitmap(sidePx, sidePx)
+    val canvas = Canvas(tile)
+    val paint = Paint().apply { this.color = color }
+    val side = sidePx.toFloat()
+    for (corner in listOf(Offset.Zero, Offset(side, 0f), Offset(0f, side), Offset(side, side))) {
+        canvas.drawCircle(corner, radiusPx, paint)
+    }
+    return tile
+}
+
+/**
+ * Layer 3: vertical gradient veil. 4-stop: gelap di TOP (header area
+ * readability) + BOTTOM (transport) dengan bagian tengah (lyrics) lebih terang
+ * supaya album art tetap terlihat. Tanpa top-scrim ini, header susah dibaca
+ * saat album art dominan warna terang.
+ */
+@Composable
+private fun GradientVeil(sv: SvColors) {
+    val gradientStops = if (sv.isDark) {
+        arrayOf(
+            0.0f to Color.Black.copy(alpha = 0.62f),  // top — header
+            0.16f to Color.Black.copy(alpha = 0.32f),
+            0.55f to Color.Black.copy(alpha = 0.42f),
+            1.0f to Color.Black.copy(alpha = 0.78f),  // bottom — transport
         )
-
-        // ── Layer 3: vertical gradient veil ──
-        // 4-stop: gelap di TOP (header area readability) + BOTTOM (transport)
-        // dengan bagian tengah (lyrics) lebih terang supaya album art tetap
-        // terlihat. Tanpa top-scrim ini, header susah dibaca saat album art
-        // dominan warna terang.
-        val gradientStops = if (isDark) {
-            arrayOf(
-                0.0f to Color.Black.copy(alpha = 0.62f),  // top — header
-                0.16f to Color.Black.copy(alpha = 0.32f),
-                0.55f to Color.Black.copy(alpha = 0.42f),
-                1.0f to Color.Black.copy(alpha = 0.78f),  // bottom — transport
-            )
-        } else {
-            arrayOf(
-                0.0f to sv.bg0.copy(alpha = 0.78f),
-                0.16f to sv.bg0.copy(alpha = 0.55f),
-                0.55f to sv.bg0.copy(alpha = 0.62f),
-                1.0f to sv.bg0.copy(alpha = 0.88f),
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(colorStops = gradientStops)),
+    } else {
+        arrayOf(
+            0.0f to sv.bg0.copy(alpha = 0.78f),
+            0.16f to sv.bg0.copy(alpha = 0.55f),
+            0.55f to sv.bg0.copy(alpha = 0.62f),
+            1.0f to sv.bg0.copy(alpha = 0.88f),
         )
     }
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(colorStops = gradientStops)),
+    )
 }
