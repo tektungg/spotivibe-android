@@ -36,7 +36,6 @@ import com.tglabs.spotivibe.ui.component.LyricsContent
 import com.tglabs.spotivibe.ui.component.LyricsList
 import com.tglabs.spotivibe.ui.component.lyricsOptions
 import com.tglabs.spotivibe.ui.component.NPHeader
-import com.tglabs.spotivibe.ui.component.SeekActions
 import com.tglabs.spotivibe.ui.component.SelectionActionBar
 import com.tglabs.spotivibe.ui.component.SelectionHeader
 import com.tglabs.spotivibe.ui.component.Transport
@@ -271,13 +270,7 @@ fun NowPlayingScreen(
                     // bukan status akun: tidak ada lagi banner Premium.
                     Transport(
                         state = TransportState(position.rawMs, track.durationMs, track.isPaused, state.controls),
-                        seek = SeekActions(
-                            onDrag = position::dragTo,
-                            onSeek = { positionMs ->
-                                position.stopDragging()
-                                onSeek(positionMs)
-                            },
-                        ),
+                        seek = remember(position, track, onSeek) { position.seekActions(track, onSeek) },
                         actions = TransportActions(onTogglePlayPause, onNext, onPrevious),
                     )
                 }

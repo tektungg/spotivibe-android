@@ -49,7 +49,6 @@ import com.tglabs.spotivibe.ui.component.LyricsContent
 import com.tglabs.spotivibe.ui.component.LyricsList
 import com.tglabs.spotivibe.ui.component.lyricsOptions
 import com.tglabs.spotivibe.ui.component.MonoEyebrow
-import com.tglabs.spotivibe.ui.component.SeekActions
 import com.tglabs.spotivibe.ui.component.SelectionActionBar
 import com.tglabs.spotivibe.ui.component.Transport
 import com.tglabs.spotivibe.ui.component.TransportActions
@@ -249,13 +248,7 @@ fun NowPlayingTabletScreen(
                         Transport(
                             compact = m.compactTransport,
                             state = TransportState(position.rawMs, track.durationMs, track.isPaused, state.controls),
-                            seek = SeekActions(
-                                onDrag = position::dragTo,
-                                onSeek = { ms ->
-                                    position.stopDragging()
-                                    onSeek(ms)
-                                },
-                            ),
+                            seek = remember(position, track, onSeek) { position.seekActions(track, onSeek) },
                             actions = TransportActions(onTogglePlayPause, onNext, onPrevious),
                         )
                     }

@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -53,18 +54,47 @@ private fun SeekTrack(state: TransportState, seek: SeekActions, modifier: Modifi
         modifier = modifier
             .height(THUMB_HEIGHT)
             .pointerInput(durationMs, canSeek) {
-                if (!canSeek) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragEnd = { /* onSeek handled by caller via onDrag(-1) convention */ },
-                    onHorizontalDrag = { change, _ ->
-                        currentSeek.onDrag(dragPositionMs(change.position.x, size.width, durationMs))
-                    },
-                )
+                if (canSeek) detectSeekDrag(durationMs) { currentSeek }
             }
             .drawBehind {
                 drawProgressTrack(playedRatio(state.progressMs(), durationMs), colors, TRACK_HEIGHT, THUMB_WIDTH)
             },
     )
+}
+
+/** Terjemahkan geseran di garis posisi ke [seek], dibaca saat dipanggil supaya selalu yang terbaru. */
+private suspend fun PointerInputScope.detectSeekDrag(durationMs: Long, seek: () -> SeekActions) {
+    val drag = SliderDrag()
+    fun cancel() {
+        if (drag.finish() != null) seek().onDragCancel()
+    }
+    try {
+        detectHorizontalDragGestures(
+            onDragEnd = { drag.finish()?.let { seek().onSeek(it) } },
+            onDragCancel = ::cancel,
+            onHorizontalDrag = { change, _ ->
+                val positionMs = dragPositionMs(change.position.x, size.width, durationMs)
+                drag.moveTo(positionMs)
+                seek().onDrag(positionMs)
+            },
+        )
+    } finally {
+        // Slider hilang atau seek dilarang selagi jari masih menempel: gesture
+        // dihentikan tanpa memanggil onDragCancel.
+        cancel()
+    }
+}
+
+/** Posisi terakhir satu geseran, dipakai paling banyak sekali. */
+internal class SliderDrag {
+    private var lastMs: Long? = null
+
+    fun moveTo(positionMs: Long) {
+        lastMs = positionMs
+    }
+
+    /** Akhiri geseran: posisi terakhirnya, atau null kalau tidak ada yang sedang digeser. */
+    fun finish(): Long? = lastMs.also { lastMs = null }
 }
 
 /** Posisi lagu di bawah jari pada [x], dijepit ke 0..[durationMs]. */

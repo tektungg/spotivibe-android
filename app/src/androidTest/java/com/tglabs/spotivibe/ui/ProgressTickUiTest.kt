@@ -8,6 +8,7 @@ import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
@@ -30,6 +31,7 @@ import com.tglabs.spotivibe.ui.component.HeaderMenuActions
 import com.tglabs.spotivibe.ui.component.LyricsContent
 import com.tglabs.spotivibe.ui.component.LyricsList
 import com.tglabs.spotivibe.ui.component.LyricsListOptions
+import com.tglabs.spotivibe.ui.component.PendingSeek
 import com.tglabs.spotivibe.ui.component.SeekActions
 import com.tglabs.spotivibe.ui.component.Transport
 import com.tglabs.spotivibe.ui.component.TransportActions
@@ -112,7 +114,7 @@ class ProgressTickUiTest {
     @Composable
     private fun PasangTransport() = Transport(
         state = TransportState({ progressMs }, durationMs = 20_000L, isPaused = false),
-        seek = SeekActions(onDrag = {}, onSeek = {}),
+        seek = SeekActions({}, {}, {}),
         actions = TransportActions({}, {}, {}),
     )
 
@@ -223,8 +225,9 @@ class ProgressTickUiTest {
         compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.STARTED }
         lateinit var progress: State<Long>
         val track = lagu()
+        val noSeek = mutableStateOf<PendingSeek?>(null)
         compose.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides owner) { progress = rememberPlaybackProgress(track) }
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) { progress = rememberPlaybackProgress(track, noSeek) }
         }
         fun posisi() = compose.runOnUiThread { progress.value }
         val first = posisi()

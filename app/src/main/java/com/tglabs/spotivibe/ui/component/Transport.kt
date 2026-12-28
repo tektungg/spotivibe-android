@@ -45,11 +45,15 @@ data class TransportState(
     val controls: PlayerControls = PlayerControls.Optimistic,
 )
 
-/** Geseran slider: [onDrag] tiap jari bergerak, [onSeek] saat dilepas. */
+/** Geseran slider. Tiap geseran berakhir dengan tepat satu [onSeek] atau [onDragCancel]. */
 @Immutable
 data class SeekActions(
+    /** Posisi di bawah jari, tiap kali jari bergerak. */
     val onDrag: (Long) -> Unit,
+    /** Jari dilepas di posisi terakhir [onDrag]. */
     val onSeek: (Long) -> Unit,
+    /** Geseran batal: kembalikan slider ke posisi lagu tanpa seek. */
+    val onDragCancel: () -> Unit,
 )
 
 /** Tombol di bawah slider. */
