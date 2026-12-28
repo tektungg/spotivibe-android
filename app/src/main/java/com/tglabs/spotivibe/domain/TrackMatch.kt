@@ -33,32 +33,74 @@ private fun foldText(raw: String): String =
 /**
  * Judul kandidat menunjuk lagu yang sama.
  *
- * Judul yang sama setelah dinormalisasi cocok. Judul kandidat yang memuat kata
- * versi lain ("remix", "live", "acoustic", ...) yang tidak ada di judul lagunya
- * ditolak walau sisanya sama: itu rekaman berbeda dengan timing berbeda.
+ * Akhiran " - ..." hanya dibuang kalau menyebut versi rilis ("2011 Remaster",
+ * "Radio Edit"), supaya "Night - Day" dan "Night - Dawn" tetap dua lagu. Kalau
+ * cuma satu sisi yang berakhiran lain ("Lagu - From \"Film\""), bagian depannya
+ * boleh dicocokkan dengan judul lengkap sisi satunya.
+ *
+ * Judul kandidat yang memuat kata versi lain ("remix", "live", "acoustic", ...)
+ * yang tidak ada di judul lagunya ditolak walau sisanya sama: itu rekaman
+ * berbeda dengan timing berbeda.
+ *
+ * SENGAJA tidak lewat [normalizeTitle]: hasil fungsi itu bagian dari ID lagu
+ * player non-Spotify (`trackIdFor`), jadi mengubahnya menghilangkan offset dan
+ * lirik pilihan yang sudah tersimpan.
  */
 fun titlesMatch(trackTitle: String, candidateTitle: String): Boolean {
-    if (normalizeTitle(trackTitle) != normalizeTitle(candidateTitle)) return false
-    val track = foldText(trackTitle).split(' ').toSet()
-    val candidate = foldText(candidateTitle).split(' ').toSet()
-    return VERSION_WORDS.none { it in candidate && it !in track }
+    val track = matchForm(trackTitle)
+    val candidate = matchForm(candidateTitle)
+    val sameSong = track == candidate ||
+        matchForm(trackTitle.substringBefore(DASH)) == candidate ||
+        track == matchForm(candidateTitle.substringBefore(DASH))
+    if (!sameSong || track.isEmpty()) return false
+    val trackWords = foldText(trackTitle).split(' ').toSet()
+    val candidateWords = foldText(candidateTitle).split(' ').toSet()
+    return VERSION_WORDS.none { it in candidateWords && it !in trackWords }
+}
+
+/** Judul untuk dibandingkan: tanpa kurung, akhiran versi rilis, dan "feat. ...". */
+private fun matchForm(raw: String): String {
+    val stripped = raw.replace(BRACKETED, " ")
+        .replace(VARIANT_SUFFIX, "")
+        .replace(FEATURING, "")
+    // Judul yang seluruhnya di dalam kurung tidak boleh jadi kosong lalu cocok
+    // dengan judul kurung lain.
+    return foldText(stripped).ifEmpty { foldText(raw) }
 }
 
 /**
- * Artis kandidat memuat artis utama lagunya, atau sebaliknya. Kolaborasi
- * ditulis berbeda di tiap sumber ("A & B", "A, B", "A feat. B"), jadi yang
- * dituntut cuma artis pertama.
+ * Ada nama yang sama di kedua kredit artis. Kolaborasi ditulis berbeda di tiap
+ * sumber ("A & B", "A, B", "A feat. B"), kadang hanya salah satu namanya.
  */
 fun artistsMatch(trackArtist: String, candidateArtist: String): Boolean {
-    val primary = normalizeArtist(trackArtist.split(ARTIST_SEPARATOR).first())
-    val candidate = normalizeArtist(candidateArtist)
-    if (primary.isEmpty() || candidate.isEmpty()) return false
-    return candidate.contains(primary) || primary.contains(candidate)
+    val candidates = artistParts(candidateArtist)
+    return artistParts(trackArtist).any { part -> candidates.any { namesMatch(part, it) } }
 }
 
+private fun artistParts(raw: String): List<String> =
+    raw.split(ARTIST_SEPARATOR).map(::normalizeArtist).filter { it.isNotEmpty() }
+
+/**
+ * Sama, atau yang pendek termuat di yang panjang: sebagai kata utuh ("IU" di
+ * "IU (아이유)"), atau sebagai potongan minimal [MIN_CONTAINED_LENGTH] huruf.
+ * "Ab" tidak cocok dengan "Abba".
+ */
+private fun namesMatch(a: String, b: String): Boolean {
+    val (short, long) = if (a.length <= b.length) a to b else b to a
+    return " $long ".contains(" $short ") || (short.length >= MIN_CONTAINED_LENGTH && long.contains(short))
+}
+
+private const val DASH = " - "
+private const val MIN_CONTAINED_LENGTH = 3
+private val VARIANT_SUFFIX = Regex(
+    """ - .*\b(?:remaster\w*|remix\w*|mix\w*|live|version|ver|edit|mono|stereo|feat|acoustic|demo|bonus)\b.*""",
+    RegexOption.IGNORE_CASE,
+)
+private val FEATURING = Regex("""\s(?:feat|ft|featuring)[.\s].*""", RegexOption.IGNORE_CASE)
 private val BRACKETED = Regex("""[(\[][^)\]]*[)\]]""")
 private val COMBINING_MARKS = Regex("""\p{Mn}+""")
 private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
 private val SPACES = Regex(""" +""")
-private val ARTIST_SEPARATOR = Regex(""",|&| feat\.? | ft\.? | x """, RegexOption.IGNORE_CASE)
+private val ARTIST_SEPARATOR =
+    Regex(""",|&|\s(?:feat\.?|ft\.?|featuring|x|and)\s""", RegexOption.IGNORE_CASE)
 private val VERSION_WORDS = setOf("remix", "live", "acoustic", "instrumental", "karaoke", "cover", "sped", "slowed")

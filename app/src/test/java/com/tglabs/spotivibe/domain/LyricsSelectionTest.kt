@@ -17,10 +17,12 @@ class LyricsSelectionTest {
     private fun plain(teks: String) = LyricsResult(trackId = "t", synced = null, plain = teks)
 
     private fun c(r: LyricsResult, durasi: Double?, sumber: ProbeSource = ProbeSource.Search) =
-        LyricsCandidate(r, durasi, sumber)
+        LyricsCandidate(r, durasi, sumber, title = "Lagu", artist = "Artis")
+
+    private fun sasaran(durasi: Double?) = SelectionTarget("Lagu", "Artis", durationSec = durasi)
 
     private fun pilih(target: Double?, vararg k: LyricsCandidate): String? =
-        pickBestCandidate(k.toList(), target)?.result?.let { it.synced?.first()?.text ?: it.plain }
+        pickBestCandidate(k.toList(), sasaran(target))?.result?.let { it.synced?.first()?.text ?: it.plain }
 
     // ── Synced dulu ──────────────────────────────────────────────
 
@@ -127,36 +129,48 @@ class LyricsSelectionTest {
     fun `kandidat kosong tidak pernah dipilih`() {
         val kosong = LyricsResult(trackId = "t", synced = emptyList(), plain = " ")
         assertEquals("P", pilih(200.0, c(kosong, 200.0, ProbeSource.Get), c(plain("P"), 260.0)))
-        assertNull(pickBestCandidate(listOf(c(kosong, 200.0)), 200.0))
+        assertNull(pilih(200.0, c(kosong, 200.0)))
     }
 
     @Test
     fun `daftar kosong tidak menghasilkan apa pun`() {
-        assertNull(pickBestCandidate(emptyList(), 200.0))
+        assertNull(pickBestCandidate(emptyList(), sasaran(200.0)))
     }
 
-    // ── Jalur cepat ──────────────────────────────────────────────
+    // ── /get yang kuat ───────────────────────────────────────────
+
+    private val lengkap = LyricsResult(
+        trackId = "t",
+        synced = List(3) { SyncedLine(it, it * 1_000L, "tiga kata buatan") },
+        plain = null,
+    )
+
+    private fun kuat(r: LyricsResult, durasi: Double?, target: Double? = 200.0) =
+        isStrongGet(c(r, durasi, ProbeSource.Get), sasaran(target))
 
     @Test
-    fun `get synced dengan durasi nyaris persis tidak terkalahkan`() {
-        assertTrue(isUnbeatable(c(synced("S"), 200.8, ProbeSource.Get), 200.0))
-    }
-
-    /** REGRESI: dulu SEMUA konten /get lewat jalur cepat, termasuk plain. */
-    @Test
-    fun `get plain tidak pernah lewat jalur cepat`() {
-        assertFalse(isUnbeatable(c(plain("P"), 200.0, ProbeSource.Get), 200.0))
-    }
-
-    @Test
-    fun `get synced dengan durasi agak beda menunggu search`() {
-        assertFalse(isUnbeatable(c(synced("S"), 203.0, ProbeSource.Get), 200.0))
+    fun `get synced lengkap dengan durasi nyaris persis dianggap kuat`() {
+        assertTrue(kuat(lengkap, 200.8))
     }
 
     @Test
-    fun `tanpa durasi tidak bisa dipastikan tak terkalahkan`() {
-        assertFalse(isUnbeatable(c(synced("S"), null, ProbeSource.Get), 200.0))
-        assertFalse(isUnbeatable(c(synced("S"), 200.0, ProbeSource.Get), null))
+    fun `get polos tipis atau berdurasi agak beda tidak kuat`() {
+        assertFalse(kuat(plain("P"), 200.0))
+        assertFalse(kuat(synced("S"), 200.0))
+        assertFalse(kuat(lengkap, 203.0))
+    }
+
+    @Test
+    fun `tanpa durasi tidak bisa dipastikan kuat`() {
+        assertFalse(kuat(lengkap, null))
+        assertFalse(kuat(lengkap, 200.0, target = null))
+    }
+
+    @Test
+    fun `get yang ditolak atau milik lagu lain tidak kuat`() {
+        val get = c(lengkap.copy(answerId = "lrclib:1"), 200.0, ProbeSource.Get)
+        assertFalse(isStrongGet(get, sasaran(200.0).copy(rejectedIds = setOf("lrclib:1"))))
+        assertFalse(isStrongGet(get.copy(title = "Lain"), sasaran(200.0)))
     }
 
     // ── Versi seleksi cache ──────────────────────────────────────

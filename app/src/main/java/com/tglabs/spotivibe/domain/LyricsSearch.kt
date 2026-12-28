@@ -69,7 +69,7 @@ fun toSearchResults(dtos: List<LrclibSearchEntry>, trackId: String): List<Lyrics
             albumName = dto.albumName,
             durationSec = dto.durationSec,
             hasSynced = synced != null,
-            result = LyricsResult(trackId = trackId, synced = synced, plain = plain),
+            result = LyricsResult(trackId, synced, plain, answerId = lrclibAnswerId(dto.id)),
         )
     }
 

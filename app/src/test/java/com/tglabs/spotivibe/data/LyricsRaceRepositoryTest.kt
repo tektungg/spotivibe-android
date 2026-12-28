@@ -76,7 +76,7 @@ class LyricsRaceRepositoryTest {
         }
     }
 
-    private val lrclibLine = LrclibDto(trackName = "Lagu", duration = 200.0, syncedLyrics = "[00:01.00] dari lrclib")
+    private val lrclibLine = LrclibDto(trackName = "Lagu", artistName = "Artis", duration = 200.0, syncedLyrics = "[00:01.00] dari lrclib")
 
     private fun wordContent(teks: String, probe: ProbeSource) = ProviderProbe.Content(
         LyricsResult(

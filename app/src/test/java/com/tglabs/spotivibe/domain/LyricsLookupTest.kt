@@ -19,26 +19,36 @@ class LyricsLookupTest {
         plain = "halo dunia",
     )
 
-    private fun content(r: LyricsResult = synced) = LrclibProbe.Content(r)
+    private val target = SelectionTarget("Lagu", "Artis")
+
+    private fun content(r: LyricsResult = synced, source: ProbeSource = ProbeSource.Search, durationSec: Double? = null) =
+        LrclibProbe.Content(listOf(LyricsCandidate(r, durationSec, source, "Lagu", "Artis")))
+
+    private fun gabung(get: LrclibProbe, search: LrclibProbe) = combineProbes(get, search, target)
+
+    /** Keputusan LRCLIB sendirian, lewat perlombaan sungguhan. */
+    private fun putusan(get: LrclibProbe, search: LrclibProbe) =
+        combineProviderAnswers(listOf(ProviderAnswer(ProviderId.Lrclib, gabung(get, search))), null)
+
     private fun failed(reason: String = "timeout") = LrclibProbe.Failed(reason)
 
     // ── combineProbes ────────────────────────────────────────────
 
     @Test
     fun `get berisi konten dipakai lebih dulu`() {
-        val hasil = combineProbes(content(synced), content(plainOnly))
+        val hasil = putusan(content(synced, ProbeSource.Get), content(plainOnly))
         assertEquals(LyricsLookup.Found(synced, ProbeSource.Get), hasil)
     }
 
     @Test
     fun `search dipakai kalau get tidak punya`() {
-        val hasil = combineProbes(LrclibProbe.Absent, content(plainOnly))
+        val hasil = putusan(LrclibProbe.Absent, content(plainOnly))
         assertEquals(LyricsLookup.Found(plainOnly, ProbeSource.Search), hasil)
     }
 
     @Test
     fun `search dipakai walau get gagal`() {
-        val hasil = combineProbes(failed(), content(synced))
+        val hasil = putusan(failed(), content(synced))
         assertEquals(LyricsLookup.Found(synced, ProbeSource.Search), hasil)
     }
 
@@ -51,11 +61,11 @@ class LyricsLookupTest {
     fun `probe pemenang dicatat sesuai presedensi`() {
         assertEquals(
             ProbeSource.Get,
-            (combineProbes(content(synced), content(plainOnly)) as LyricsLookup.Found).probe,
+            (putusan(content(synced, ProbeSource.Get), content(plainOnly)) as LyricsLookup.Found).probe,
         )
         assertEquals(
             ProbeSource.Search,
-            (combineProbes(LrclibProbe.Absent, content(synced)) as LyricsLookup.Found).probe,
+            (putusan(LrclibProbe.Absent, content(synced)) as LyricsLookup.Found).probe,
         )
     }
 
@@ -64,7 +74,7 @@ class LyricsLookupTest {
     fun `kedua probe absent berarti NotFound dan boleh di-cache`() {
         assertEquals(
             LyricsLookup.NotFound,
-            combineProbes(LrclibProbe.Absent, LrclibProbe.Absent),
+            putusan(LrclibProbe.Absent, LrclibProbe.Absent),
         )
     }
 
@@ -77,7 +87,7 @@ class LyricsLookupTest {
      */
     @Test
     fun `kedua probe gagal TIDAK boleh jadi NotFound`() {
-        val hasil = combineProbes(failed("timeout"), failed("timeout"))
+        val hasil = putusan(failed("timeout"), failed("timeout"))
         assertTrue("gagal jaringan bukan jawaban", hasil is LyricsLookup.Unavailable)
     }
 
@@ -89,16 +99,16 @@ class LyricsLookupTest {
     @Test
     fun `satu absent satu gagal tetap Unavailable`() {
         assertTrue(
-            combineProbes(LrclibProbe.Absent, failed()) is LyricsLookup.Unavailable
+            putusan(LrclibProbe.Absent, failed()) is LyricsLookup.Unavailable
         )
         assertTrue(
-            combineProbes(failed(), LrclibProbe.Absent) is LyricsLookup.Unavailable
+            putusan(failed(), LrclibProbe.Absent) is LyricsLookup.Unavailable
         )
     }
 
     @Test
     fun `alasan kegagalan diteruskan untuk log`() {
-        val hasil = combineProbes(failed("http_503"), LrclibProbe.Absent)
+        val hasil = putusan(failed("http_503"), LrclibProbe.Absent)
         assertEquals("http_503", (hasil as LyricsLookup.Unavailable).reason)
     }
 
@@ -181,7 +191,7 @@ class LyricsLookupTest {
     @Test
     fun `mode pesawat tidak meracuni cache`() {
         // Kedua endpoint melempar IOException.
-        val lookup = combineProbes(
+        val lookup = putusan(
             failed("Unable to resolve host"),
             failed("Unable to resolve host"),
         )
@@ -190,7 +200,7 @@ class LyricsLookupTest {
 
     @Test
     fun `lagu tanpa lirik tetap di-cache negatif supaya tidak spam LRCLIB`() {
-        val lookup = combineProbes(LrclibProbe.Absent, LrclibProbe.Absent)
+        val lookup = putusan(LrclibProbe.Absent, LrclibProbe.Absent)
         assertNotNull(
             "jawaban 'memang tidak ada' harus di-cache",
             cacheEntryFor(trackId, lookup),
@@ -261,31 +271,31 @@ class LyricsLookupTest {
     @Test
     fun `search synced menang atas get plain kalau durasinya cocok`() {
         val hasil = combineProbes(
-            LrclibProbe.Content(plainOnly, durationSec = 200.0),
-            LrclibProbe.Content(synced, durationSec = 202.0),
-            targetSec = 200.0,
+            content(plainOnly, ProbeSource.Get, durationSec = 200.0),
+            content(synced, ProbeSource.Search, durationSec = 202.0),
+            target.copy(durationSec = 200.0),
         )
-        assertEquals(LyricsLookup.Found(synced, ProbeSource.Search), hasil)
+        assertEquals(synced to ProbeSource.Search, (hasil as ProviderProbe.Content).let { it.result to it.probe })
     }
 
     @Test
     fun `get synced tetap menang atas search synced yang durasinya lebih jauh`() {
         val searchSynced = synced.copy(synced = listOf(SyncedLine(id = 0, timeMs = 0, text = "search")))
         val hasil = combineProbes(
-            LrclibProbe.Content(synced, durationSec = 200.5),
-            LrclibProbe.Content(searchSynced, durationSec = 203.0),
-            targetSec = 200.0,
+            content(synced, ProbeSource.Get, durationSec = 200.5),
+            content(searchSynced, ProbeSource.Search, durationSec = 203.0),
+            target.copy(durationSec = 200.0),
         )
-        assertEquals(LyricsLookup.Found(synced, ProbeSource.Get), hasil)
+        assertEquals(synced to ProbeSource.Get, (hasil as ProviderProbe.Content).let { it.result to it.probe })
     }
 
     @Test
     fun `search synced yang durasinya jauh kalah dari get plain yang cocok`() {
         val hasil = combineProbes(
-            LrclibProbe.Content(plainOnly, durationSec = 200.0),
-            LrclibProbe.Content(synced, durationSec = 260.0),
-            targetSec = 200.0,
+            content(plainOnly, ProbeSource.Get, durationSec = 200.0),
+            content(synced, ProbeSource.Search, durationSec = 260.0),
+            target.copy(durationSec = 200.0),
         )
-        assertEquals(LyricsLookup.Found(plainOnly, ProbeSource.Get), hasil)
+        assertEquals(plainOnly to ProbeSource.Get, (hasil as ProviderProbe.Content).let { it.result to it.probe })
     }
 }

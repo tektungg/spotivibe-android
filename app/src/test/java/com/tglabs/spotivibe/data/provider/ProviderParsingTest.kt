@@ -1,10 +1,12 @@
 package com.tglabs.spotivibe.data.provider
 
 import com.tglabs.spotivibe.domain.LrclibProbe
+import com.tglabs.spotivibe.domain.LyricsCandidate
 import com.tglabs.spotivibe.domain.LyricsResult
 import com.tglabs.spotivibe.domain.ProbeSource
 import com.tglabs.spotivibe.domain.ProviderProbe
 import com.tglabs.spotivibe.domain.SyncedLine
+import com.tglabs.spotivibe.domain.combineProbes
 import com.tglabs.spotivibe.domain.isInterlude
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -117,14 +119,16 @@ class ProviderParsingTest {
 
     // ── LRCLIB ───────────────────────────────────────────────────
 
-    private fun synced(teks: String) = LyricsResult("t", listOf(SyncedLine(0, 1_000, teks)), null)
+    private fun candidate(result: LyricsResult, durasi: Double, source: ProbeSource) =
+        LyricsCandidate(result, durasi, source, query.title, query.artist, query.album)
 
     @Test
     fun `lrclib membawa durasi versi yang menang`() {
-        val probe = toProviderProbe(
-            get = LrclibProbe.Content(LyricsResult("t", null, "plain"), 200.0),
-            search = LrclibProbe.Content(synced("dari search"), 201.0),
-            targetSec = 200.0,
+        val synced = LyricsResult("t", listOf(SyncedLine(0, 1_000, "dari search")), null)
+        val probe = combineProbes(
+            get = LrclibProbe.Content(listOf(candidate(LyricsResult("t", null, "plain"), 200.0, ProbeSource.Get))),
+            search = LrclibProbe.Content(listOf(candidate(synced, 201.0, ProbeSource.Search))),
+            target = query.selectionTarget,
         ) as ProviderProbe.Content
         assertEquals(ProbeSource.Search, probe.probe)
         assertEquals(201.0, probe.durationSec!!, 0.001)
@@ -132,10 +136,11 @@ class ProviderParsingTest {
 
     @Test
     fun `lrclib tidak ada dan gagal diterjemahkan`() {
-        assertEquals(ProviderProbe.Absent, toProviderProbe(LrclibProbe.Absent, LrclibProbe.Absent, 200.0))
+        val target = query.selectionTarget
+        assertEquals(ProviderProbe.Absent, combineProbes(LrclibProbe.Absent, LrclibProbe.Absent, target))
         assertEquals(
             ProviderProbe.Failed("http_503"),
-            toProviderProbe(LrclibProbe.Failed("http_503"), LrclibProbe.Absent, 200.0),
+            combineProbes(LrclibProbe.Failed("http_503"), LrclibProbe.Absent, target),
         )
     }
 }

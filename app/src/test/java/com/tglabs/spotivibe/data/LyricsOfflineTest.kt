@@ -62,7 +62,7 @@ class LyricsOfflineTest {
             return when (mode) {
                 Mode.Gagal -> throw IOException("Unable to resolve host lrclib.net")
                 Mode.TidakAda -> Response.error(404, "".toResponseBody(null))
-                Mode.Ada -> Response.success(LrclibDto(plainLyrics = teks))
+                Mode.Ada -> Response.success(LrclibDto(trackName = "judul", artistName = "artis", plainLyrics = teks))
             }
         }
 
@@ -75,7 +75,7 @@ class LyricsOfflineTest {
             return when (mode) {
                 Mode.Gagal -> throw IOException("Unable to resolve host lrclib.net")
                 Mode.TidakAda -> Response.success(emptyList())
-                Mode.Ada -> Response.success(listOf(LrclibDto(plainLyrics = teks)))
+                Mode.Ada -> Response.success(listOf(LrclibDto(trackName = "judul", artistName = "artis", plainLyrics = teks)))
             }
         }
     }

@@ -44,10 +44,10 @@ class LyricsSelectionRepositoryTest {
     }
 
     private fun synced(nama: String, durasi: Double?) =
-        LrclibDto(trackName = nama, duration = durasi, syncedLyrics = "[00:01.00] $nama")
+        LrclibDto(trackName = "judul", artistName = "artis", duration = durasi, syncedLyrics = "[00:01.00] $nama")
 
     private fun plain(nama: String, durasi: Double?) =
-        LrclibDto(trackName = nama, duration = durasi, plainLyrics = nama)
+        LrclibDto(trackName = "judul", artistName = "artis", duration = durasi, plainLyrics = nama)
 
     private val dicatat = mutableListOf<LyricsLookupEvent>()
 
@@ -94,9 +94,25 @@ class LyricsSelectionRepositoryTest {
         assertEquals("album version", hasil)
     }
 
+    /**
+     * REGRESI: jalur cepat lama memakai `/get` tanpa melihat `/search`, jadi
+     * versi bahasa yang salah tidak pernah ketahuan.
+     */
     @Test
-    fun `get synced dengan durasi pas dipakai lewat jalur cepat`() = runTest {
-        val hasil = ambil(FakeLrclib(get = synced("get synced", 200.3), search = listOf(synced("search synced", 200.0))))
+    fun `get berversi bahasa salah kalah walau durasinya pas`() = runTest {
+        fun rekaman(id: Long, durasi: Double, vararg baris: String) = LrclibDto(
+            id = id, trackName = "judul", artistName = "artis", duration = durasi,
+            syncedLyrics = baris.mapIndexed { i, b -> "[00:0${i + 1}.00]$b" }.joinToString("\n"),
+        )
+        val jepang = rekaman(1, 200.0, "小さな 船が 海を", "灯りを ひとつ 持って", "風の 吹く 丘の")
+        val korea = arrayOf("작은 배가 바다를", "등불 하나 들고", "바람이 부는 언덕")
+        val hasil = ambil(FakeLrclib(jepang, listOf(jepang, rekaman(2, 202.0, *korea), rekaman(3, 203.0, *korea))))
+        assertEquals("작은 배가 바다를", hasil)
+    }
+
+    @Test
+    fun `get synced menang saat setara dengan search`() = runTest {
+        val hasil = ambil(FakeLrclib(get = synced("get synced", 200.0), search = listOf(synced("search synced", 200.0))))
         assertEquals("get synced", hasil)
         assertEquals(ProbeSource.Get, dicatat.single().probe)
     }

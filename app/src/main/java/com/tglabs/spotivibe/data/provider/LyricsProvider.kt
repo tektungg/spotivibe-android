@@ -2,6 +2,7 @@ package com.tglabs.spotivibe.data.provider
 
 import com.tglabs.spotivibe.domain.ProviderId
 import com.tglabs.spotivibe.domain.ProviderProbe
+import com.tglabs.spotivibe.domain.SelectionTarget
 import com.tglabs.spotivibe.domain.isSpotifyTrackId
 
 /** Lagu yang dicari liriknya, dalam bentuk yang dipakai semua sumber. */
@@ -28,6 +29,9 @@ data class TrackQuery(
 
     /** Durasi dalam detik bulat, bentuk yang diminta parameter query API. */
     val durationWholeSec: Int get() = (durationMs / MS_PER_SECOND_LONG).toInt().coerceAtLeast(0)
+
+    /** Lagu ini dalam bentuk yang dipakai pemilihan kandidat LRCLIB. */
+    val selectionTarget: SelectionTarget get() = SelectionTarget(title, artist, album, durationSec)
 
     private companion object {
         const val MS_PER_SECOND = 1000.0

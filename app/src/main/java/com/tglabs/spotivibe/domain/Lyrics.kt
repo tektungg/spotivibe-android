@@ -65,6 +65,12 @@ data class LyricsResult(
     val trackId: String,
     val synced: List<SyncedLine>?,
     val plain: String?,
+    /**
+     * Identitas jawaban ini di sumbernya, misalnya `lrclib:123`. Dipakai untuk
+     * menolak SATU jawaban yang salah tanpa menolak seluruh sumbernya. Null
+     * untuk entri cache dan override dari versi sebelum field ini ada.
+     */
+    val answerId: String? = null,
 ) {
     val hasContent: Boolean get() = !synced.isNullOrEmpty() || !plain.isNullOrBlank()
 }

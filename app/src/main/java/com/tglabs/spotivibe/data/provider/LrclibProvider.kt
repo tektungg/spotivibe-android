@@ -5,15 +5,14 @@ import com.tglabs.spotivibe.data.LrclibApi
 import com.tglabs.spotivibe.data.LrclibDto
 import com.tglabs.spotivibe.domain.LrclibProbe
 import com.tglabs.spotivibe.domain.LyricsCandidate
-import com.tglabs.spotivibe.domain.LyricsLookup
 import com.tglabs.spotivibe.domain.LyricsResult
 import com.tglabs.spotivibe.domain.ProbeSource
 import com.tglabs.spotivibe.domain.ProviderId
 import com.tglabs.spotivibe.domain.ProviderProbe
 import com.tglabs.spotivibe.domain.combineProbes
-import com.tglabs.spotivibe.domain.isUnbeatable
+import com.tglabs.spotivibe.domain.isStrongGet
+import com.tglabs.spotivibe.domain.lrclibAnswerId
 import com.tglabs.spotivibe.domain.parseLrc
-import com.tglabs.spotivibe.domain.pickBestCandidate
 import com.tglabs.spotivibe.domain.probeFromHttpFailure
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -23,34 +22,32 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * LRCLIB (lrclib.net) sebagai satu peserta perlombaan.
  *
- * Isinya logika lama `LyricsRepository.probeNetwork` yang dipindah apa adanya:
- * `/get` dan `/search` ditembak paralel, `/get` synced yang durasinya nyaris
- * persis menang lewat jalur cepat, sisanya diputuskan [combineProbes]. Yang
- * baru hanya bentuk keluarannya: [ProviderProbe] yang membawa durasi versi
- * terpilih, supaya perlombaan bisa membandingkannya dengan sumber lain.
+ * `/get` dan `/search` ditembak paralel dan SELALU dinilai bersama oleh
+ * [combineProbes]: satu record dari `/get` tidak cukup untuk tahu apakah versi
+ * bahasanya benar. Kalau `/get` sudah kuat ([isStrongGet]), `/search` hanya
+ * ditunggu [SEARCH_BUDGET_MS] lagi supaya pencarian yang lambat tidak menahan
+ * lirik yang sudah ada di tangan.
  */
-class LrclibProvider(private val api: LrclibApi) : LyricsProvider {
+class LrclibProvider(
+    private val api: LrclibApi,
+    /** Seam untuk test. */
+    private val searchBudgetMs: Long = SEARCH_BUDGET_MS,
+) : LyricsProvider {
 
     override val id = ProviderId.Lrclib
 
     override suspend fun lookup(query: TrackQuery): ProviderProbe = coroutineScope {
-        val targetSec = query.durationSec
+        val target = query.selectionTarget
         val getDeferred = async { probeGet(query) }
-        val searchDeferred = async { probeSearch(query, targetSec) }
+        val searchDeferred = async { probeSearch(query) }
 
-        val getQuick = withTimeoutOrNull(PREFER_GET_TIMEOUT_MS) { getDeferred.await() }
-        if (getQuick is LrclibProbe.Content &&
-            isUnbeatable(LyricsCandidate(getQuick.result, getQuick.durationSec, ProbeSource.Get), targetSec)
-        ) {
-            Log.d(TAG, "/get menang (jalur cepat) untuk ${query.trackId}")
-            searchDeferred.cancel()
-            return@coroutineScope ProviderProbe.Content(getQuick.result, getQuick.durationSec, ProbeSource.Get)
-        }
-        val getProbe = getQuick ?: getDeferred.await()
-        val searchProbe = searchDeferred.await()
-        toProviderProbe(getProbe, searchProbe, targetSec).also {
-            Log.d(TAG, "Lookup ${query.trackId}: get=$getProbe search=$searchProbe -> $it")
-        }
+        val getProbe = getDeferred.await()
+        val isStrong = (getProbe as? LrclibProbe.Content)?.candidates?.any { isStrongGet(it, target) } == true
+        val searchProbe =
+            if (isStrong) withTimeoutOrNull(searchBudgetMs) { searchDeferred.await() } ?: SEARCH_TOO_SLOW
+            else searchDeferred.await()
+        searchDeferred.cancel()
+        combineProbes(getProbe, searchProbe, target)
     }
 
     /**
@@ -66,50 +63,22 @@ class LrclibProvider(private val api: LrclibApi) : LyricsProvider {
             duration = query.durationWholeSec,
         )
         if (!resp.isSuccessful) return@lrclibCatching probeFromHttpFailure(resp.code())
-        val dto = resp.body() ?: return@lrclibCatching LrclibProbe.Absent
-        dto.toLyricsResult(query.trackId).asProbe(dto.duration)
+        listOfNotNull(resp.body()).asProbe(query.trackId, ProbeSource.Get)
     }
 
-    /**
-     * Hit `/api/search`. Array kosong adalah jawaban sungguhan "tidak ada".
-     * Dari semua item dipilih lewat [pickBestCandidate]: synced dulu, durasi
-     * paling mirip dengan [targetSec].
-     */
-    private suspend fun probeSearch(query: TrackQuery, targetSec: Double?): LrclibProbe =
-        lrclibCatching("search") {
-            val resp = api.search(trackName = query.title, artistName = query.artist)
-            if (!resp.isSuccessful) return@lrclibCatching probeFromHttpFailure(resp.code())
-            val items = resp.body().orEmpty()
-            if (items.isEmpty()) return@lrclibCatching LrclibProbe.Absent
-            val kandidat = items.map { dto ->
-                LyricsCandidate(dto.toLyricsResult(query.trackId), dto.duration, ProbeSource.Search)
-            }
-            val pick = pickBestCandidate(kandidat, targetSec) ?: return@lrclibCatching LrclibProbe.Absent
-            LrclibProbe.Content(pick.result, pick.durationSec)
-        }
+    /** Hit `/api/search`. Array kosong adalah jawaban sungguhan "tidak ada". */
+    private suspend fun probeSearch(query: TrackQuery): LrclibProbe = lrclibCatching("search") {
+        val resp = api.search(trackName = query.title, artistName = query.artist)
+        if (!resp.isSuccessful) return@lrclibCatching probeFromHttpFailure(resp.code())
+        resp.body().orEmpty().asProbe(query.trackId, ProbeSource.Search)
+    }
 
     private companion object {
-        const val TAG = "LrclibProvider"
-
-        /** Berapa lama `/get` ditunggu sendirian sebelum `/search` ikut menentukan. */
-        const val PREFER_GET_TIMEOUT_MS = 1500L
+        /** Berapa lama `/search` masih ditunggu setelah `/get` yang kuat datang. */
+        const val SEARCH_BUDGET_MS = 2_500L
+        val SEARCH_TOO_SLOW = LrclibProbe.Failed("search timeout")
     }
 }
-
-/**
- * Keputusan [combineProbes] dalam bentuk [ProviderProbe], dengan durasi versi
- * yang menang. Durasi itu yang dipakai perlombaan untuk menilai apakah lirik
- * LRCLIB milik versi lagu yang sama.
- */
-internal fun toProviderProbe(get: LrclibProbe, search: LrclibProbe, targetSec: Double?): ProviderProbe =
-    when (val lookup = combineProbes(get, search, targetSec)) {
-        is LyricsLookup.Found -> {
-            val from = if (lookup.probe == ProbeSource.Get) get else search
-            ProviderProbe.Content(lookup.result, (from as? LrclibProbe.Content)?.durationSec, lookup.probe)
-        }
-        LyricsLookup.NotFound -> ProviderProbe.Absent
-        is LyricsLookup.Unavailable -> ProviderProbe.Failed(lookup.reason)
-    }
 
 /** IOException, timeout, parse error: semuanya sementara. Pembatalan dilempar ulang. */
 private suspend fun lrclibCatching(label: String, block: suspend () -> LrclibProbe): LrclibProbe =
@@ -122,9 +91,20 @@ private suspend fun lrclibCatching(label: String, block: suspend () -> LrclibPro
         LrclibProbe.Failed(t.message ?: "$label gagal")
     }
 
-/** Hasil tanpa isi sama artinya dengan "tidak ada", bukan konten kosong. */
-private fun LyricsResult.asProbe(durationSec: Double?): LrclibProbe =
-    if (hasContent) LrclibProbe.Content(this, durationSec) else LrclibProbe.Absent
+/** Record tanpa isi (instrumental, metadata saja) sama artinya dengan "tidak ada". */
+private fun List<LrclibDto>.asProbe(trackId: String, source: ProbeSource): LrclibProbe {
+    val candidates = map { it.toCandidate(trackId, source) }.filter { it.result.hasContent }
+    return if (candidates.isEmpty()) LrclibProbe.Absent else LrclibProbe.Content(candidates)
+}
+
+private fun LrclibDto.toCandidate(trackId: String, source: ProbeSource) = LyricsCandidate(
+    result = toLyricsResult(trackId),
+    durationSec = duration,
+    source = source,
+    title = (trackName ?: name).orEmpty(),
+    artist = artistName.orEmpty(),
+    album = albumName.orEmpty(),
+)
 
 internal fun LrclibDto.toLyricsResult(trackId: String): LyricsResult {
     val synced = syncedLyrics?.takeIf { it.isNotBlank() }?.let { parseLrc(it) }
@@ -133,5 +113,6 @@ internal fun LrclibDto.toLyricsResult(trackId: String): LyricsResult {
         trackId = trackId,
         synced = synced?.takeIf { it.isNotEmpty() },
         plain = plain,
+        answerId = lrclibAnswerId(id),
     )
 }

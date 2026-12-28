@@ -41,7 +41,7 @@ sealed interface LyricsLookup {
     /**
      * [probe] mencatat endpoint mana yang benar-benar menyediakan liriknya.
      * Dibawa di sini, bukan disimpulkan ulang di call site, supaya aturan
-     * presedensi cuma hidup di satu tempat ([combineProbes]) dan tidak bisa
+     * presedensi cuma hidup di satu tempat ([combineProviderAnswers]) dan tidak bisa
      * melenceng dari yang dicatat statistik.
      */
     data class Found(val result: LyricsResult, val probe: ProbeSource) : LyricsLookup
@@ -56,12 +56,11 @@ sealed interface LyricsLookup {
 /** Hasil satu probe ke satu endpoint LRCLIB. */
 sealed interface LrclibProbe {
     /**
-     * Endpoint mengembalikan lirik yang benar-benar ada isinya.
-     *
-     * [durationSec] adalah durasi versi itu menurut LRCLIB, dipakai
-     * [pickBestCandidate] untuk membandingkan `/get` dengan `/search`.
+     * Endpoint mengembalikan lirik yang benar-benar ada isinya. `/get` selalu
+     * satu kandidat, `/search` bisa banyak; [pickBestCandidate] menilai semuanya
+     * sekaligus.
      */
-    data class Content(val result: LyricsResult, val durationSec: Double? = null) : LrclibProbe
+    data class Content(val candidates: List<LyricsCandidate>) : LrclibProbe
 
     /** Endpoint menjawab dengan sukses, dan jawabannya "tidak ada". */
     data object Absent : LrclibProbe
@@ -73,45 +72,26 @@ sealed interface LrclibProbe {
 /**
  * Gabungkan hasil probe `/get` dan `/search` jadi satu keputusan.
  *
- * Aturan yang menentukan:
- *
- * - Ada konten di salah satu, pakai itu. Kalau KEDUANYA punya, pemenangnya
- *   ditentukan [pickBestCandidate]: synced dulu, durasi paling mirip dengan
- *   [targetSec], baru `/get` sebagai pemecah seri. Dulu `/get` selalu menang,
- *   sehingga plain lyrics dari `/get` mengalahkan versi synced dari `/search`.
- * - [LyricsLookup.NotFound] HANYA kalau KEDUA probe berhasil dan sama-sama
- *   bilang tidak ada. Kalau salah satunya gagal, kita tidak benar-benar tahu:
- *   yang gagal itu mungkin punya liriknya. Menyimpannya sebagai "tidak ada"
- *   akan menyembunyikan lirik selama masa TTL negatif.
- * - Sisanya [LyricsLookup.Unavailable], dan itu tidak boleh di-cache.
+ * - Semua kandidat dari keduanya dinilai bersama oleh [pickBestCandidate].
+ *   Record yang muncul di keduanya dihitung sekali, supaya tidak punya dua suara
+ *   saat versi bahasa ditentukan.
+ * - Tidak ada yang cocok judul dan artisnya: jawaban `/get` tetap dipakai
+ *   (kecuali ditolak user), karena LRCLIB sendiri sudah mencocokkannya.
+ * - [ProviderProbe.Absent] HANYA kalau KEDUA probe berhasil. Kalau salah satunya
+ *   gagal, kita tidak benar-benar tahu: yang gagal itu mungkin punya liriknya.
+ *   Menyimpannya sebagai "tidak ada" akan menyembunyikan lirik selama masa TTL
+ *   negatif.
  */
-fun combineProbes(
-    get: LrclibProbe,
-    search: LrclibProbe,
-    targetSec: Double? = null,
-): LyricsLookup = when {
-    get is LrclibProbe.Content && search is LrclibProbe.Content -> {
-        val menang = pickBestCandidate(
-            listOf(
-                LyricsCandidate(get.result, get.durationSec, ProbeSource.Get),
-                LyricsCandidate(search.result, search.durationSec, ProbeSource.Search),
-            ),
-            targetSec,
-        )
-        // Content dijamin berisi, jadi menang tidak pernah null; fallback ke
-        // /get hanya jaring kalau invarian itu suatu saat dilanggar.
-        if (menang == null) LyricsLookup.Found(get.result, ProbeSource.Get)
-        else LyricsLookup.Found(menang.result, menang.source)
-    }
-    get is LrclibProbe.Content -> LyricsLookup.Found(get.result, ProbeSource.Get)
-    search is LrclibProbe.Content -> LyricsLookup.Found(search.result, ProbeSource.Search)
-    get is LrclibProbe.Absent && search is LrclibProbe.Absent -> LyricsLookup.NotFound
-    else -> {
-        val reason = (get as? LrclibProbe.Failed)?.reason
-            ?: (search as? LrclibProbe.Failed)?.reason
-            ?: "unknown"
-        LyricsLookup.Unavailable(reason)
-    }
+fun combineProbes(get: LrclibProbe, search: LrclibProbe, target: SelectionTarget): ProviderProbe {
+    val fromGet = (get as? LrclibProbe.Content)?.candidates.orEmpty()
+    val fromSearch = (search as? LrclibProbe.Content)?.candidates.orEmpty()
+    val seen = fromGet.mapNotNull { it.result.answerId }.toSet()
+    val all = fromGet + fromSearch.filterNot { it.result.answerId in seen }
+
+    val winner = pickBestCandidate(all, target) ?: fromGet.firstOrNull { !it.isRejectedBy(target) }
+    if (winner != null) return ProviderProbe.Content(winner.result, winner.durationSec, winner.source)
+    val failure = get as? LrclibProbe.Failed ?: search as? LrclibProbe.Failed
+    return failure?.let { ProviderProbe.Failed(it.reason) } ?: ProviderProbe.Absent
 }
 
 /**

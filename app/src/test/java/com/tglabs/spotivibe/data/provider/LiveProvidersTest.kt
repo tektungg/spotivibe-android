@@ -1,14 +1,19 @@
 package com.tglabs.spotivibe.data.provider
 
 import com.tglabs.spotivibe.data.HttpClients
+import com.tglabs.spotivibe.data.LrclibApi
+import com.tglabs.spotivibe.domain.LyricScript
 import com.tglabs.spotivibe.domain.ProviderProbe
 import com.tglabs.spotivibe.domain.TimingTier
+import com.tglabs.spotivibe.domain.dominantScript
 import com.tglabs.spotivibe.domain.timingTier
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
+import retrofit2.Retrofit
+import retrofit2.converter.moshi.MoshiConverterFactory
 
 /**
  * Lane periodik: memanggil API sumber komunitas SUNGGUHAN.
@@ -55,4 +60,30 @@ class LiveProvidersTest {
 
     @Test
     fun lrcMux() = assertWordSynced(LrcMuxProvider(HttpClients.lyrics))
+
+    // ── Versi bahasa LRCLIB ──────────────────────────────────────
+
+    private val lrclib = LrclibProvider(
+        Retrofit.Builder()
+            .baseUrl("https://lrclib.net")
+            .client(HttpClients.lyrics)
+            .addConverterFactory(MoshiConverterFactory.create(ProviderJson.moshi))
+            .build()
+            .create(LrclibApi::class.java),
+    )
+
+    private fun lrclibScript(title: String, artist: String, album: String, durationMs: Long): LyricScript? {
+        val probe = runBlocking { lrclib.lookup(TrackQuery("media:eval", title, artist, album, durationMs)) }
+        val content = probe as? ProviderProbe.Content ?: throw AssertionError("LRCLIB tidak menjawab: $probe")
+        return dominantScript(content.result)
+    }
+
+    /** REGRESI: lagu Korea ini pernah tampil dengan lirik versi Jepangnya. */
+    @Test
+    fun `lrclib memberi Gee versi Korea`() =
+        assertEquals(LyricScript.Hangul, lrclibScript("Gee", "Girls' Generation", "Oh! - The Second Album", 201_000))
+
+    @Test
+    fun `lrclib memberi versi Jepang kalau judulnya meminta`() =
+        assertEquals(LyricScript.Japanese, lrclibScript("Gee (Japanese Ver.)", "Girls' Generation", "GIRLS' GENERATION", 200_000))
 }
