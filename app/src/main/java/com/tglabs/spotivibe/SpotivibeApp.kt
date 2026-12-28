@@ -9,6 +9,7 @@ import com.tglabs.spotivibe.data.AndroidNetworkMonitor
 import com.tglabs.spotivibe.data.AudioOutputSource
 import com.tglabs.spotivibe.data.FileLyricsOverrideStore
 import com.tglabs.spotivibe.data.HttpClients
+import com.tglabs.spotivibe.data.LyricRejectionRepository
 import com.tglabs.spotivibe.data.LyricsCache
 import com.tglabs.spotivibe.data.LyricsOverrideRepository
 import com.tglabs.spotivibe.data.LyricsRepository
@@ -66,6 +67,9 @@ class SpotivibeApp : Application() {
         LyricsOverrideRepository(FileLyricsOverrideStore(this))
     }
 
+    /** Jawaban lirik yang ditolak user lewat "Wrong lyrics?". */
+    val lyricRejectionRepository: LyricRejectionRepository by lazy { LyricRejectionRepository(this) }
+
     /** Setelan sumber komunitas, dicerminkan ke StateFlow supaya repository bisa membacanya sinkron. */
     private val communitySources: StateFlow<Boolean> by lazy {
         preferencesRepository.communitySources.stateIn(applicationScope, SharingStarted.Eagerly, true)
@@ -76,6 +80,7 @@ class SpotivibeApp : Application() {
             diskCache = LyricsCache(this),
             statsRecorder = { event -> preferencesRepository.recordLyricsLookup(event) },
             overrides = { trackId -> lyricsOverrideRepository.overrideFor(trackId) },
+            rejections = lyricRejectionRepository,
             network = networkMonitor,
             providers = listOf(
                 AmllProvider(HttpClients.lyrics),

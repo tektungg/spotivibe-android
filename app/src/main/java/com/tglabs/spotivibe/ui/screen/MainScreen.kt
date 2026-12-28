@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.tglabs.spotivibe.domain.UiState
+import com.tglabs.spotivibe.ui.component.HeaderMenuActions
 import com.tglabs.spotivibe.ui.theme.LocalSvColors
 import com.tglabs.spotivibe.ui.theme.LocalSvWindow
 
@@ -27,11 +28,7 @@ fun MainScreen(
     onToggleOverlay: () -> Unit,
     onToggleDarkMode: () -> Unit,
     onBumpFontSize: (Int) -> Unit,
-    onOpenSettings: () -> Unit,
-    onSearchLyrics: () -> Unit = {},
-    hasRememberedOverride: Boolean = false,
-    onForgetOverride: () -> Unit = {},
-    onSyncSong: (() -> Unit)? = null,
+    menu: HeaderMenuActions,
     modifier: Modifier = Modifier,
 ) {
     val sv = LocalSvColors.current
@@ -55,11 +52,7 @@ fun MainScreen(
                         onSeek = onSeek,
                         onToggleRomanization = onToggleRomanization,
                         onToggleOverlay = onToggleOverlay,
-                        onOpenSettings = onOpenSettings,
-                        onSearchLyrics = onSearchLyrics,
-                        hasRememberedOverride = hasRememberedOverride,
-                        onForgetOverride = onForgetOverride,
-                        onSyncSong = onSyncSong,
+                        menu = menu,
                     )
                 } else {
                     NowPlayingScreen(
@@ -72,11 +65,7 @@ fun MainScreen(
                         onToggleOverlay = onToggleOverlay,
                         onToggleDarkMode = onToggleDarkMode,
                         onBumpFontSize = onBumpFontSize,
-                        onOpenSettings = onOpenSettings,
-                        onSearchLyrics = onSearchLyrics,
-                        hasRememberedOverride = hasRememberedOverride,
-                        onForgetOverride = onForgetOverride,
-                        onSyncSong = onSyncSong,
+                        menu = menu,
                     )
                 }
             }

@@ -85,11 +85,7 @@ fun NowPlayingScreen(
     onToggleOverlay: () -> Unit,
     onToggleDarkMode: () -> Unit,
     onBumpFontSize: (Int) -> Unit,
-    onOpenSettings: () -> Unit,
-    onSearchLyrics: () -> Unit = {},
-    hasRememberedOverride: Boolean = false,
-    onForgetOverride: () -> Unit = {},
-    onSyncSong: (() -> Unit)? = null,
+    menu: HeaderMenuActions,
     modifier: Modifier = Modifier,
 ) {
     // Theme wrapping dipindahkan ke MainActivity — di sini cukup baca SvColors
@@ -261,13 +257,7 @@ fun NowPlayingScreen(
                     onRomajiClick = onToggleRomanization,
                     onOverlayClick = onToggleOverlay,
                     onEnterKaraoke = { karaokeMode = true },
-                    menu = HeaderMenuActions(
-                        onSearchLyrics = onSearchLyrics,
-                        onOpenSettings = onOpenSettings,
-                        onSyncSong = onSyncSong,
-                        showForgetOverride = hasRememberedOverride,
-                        onForgetOverride = onForgetOverride,
-                    ),
+                    menu = menu,
                     coverActions = CoverActions(onNext, onPrevious, onTogglePlayPause, state.controls),
                     offline = !state.isOnline,
                 )

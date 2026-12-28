@@ -7,6 +7,7 @@ import com.tglabs.spotivibe.data.provider.LrclibProvider
 import com.tglabs.spotivibe.data.provider.LyricsProvider
 import com.tglabs.spotivibe.data.provider.TrackQuery
 import com.tglabs.spotivibe.domain.LrclibSearchEntry
+import com.tglabs.spotivibe.domain.LyricRejectionSource
 import com.tglabs.spotivibe.domain.LyricsLookup
 import com.tglabs.spotivibe.domain.LyricsLookupEvent
 import com.tglabs.spotivibe.domain.LyricsOverrideSource
@@ -29,6 +30,7 @@ import com.tglabs.spotivibe.domain.sourceReportOf
 import com.tglabs.spotivibe.domain.cacheEntryFor
 import com.tglabs.spotivibe.domain.combineProviderAnswers
 import com.tglabs.spotivibe.domain.isRaceSettled
+import com.tglabs.spotivibe.domain.isRejectedIn
 import com.tglabs.spotivibe.domain.lookupTrace
 import com.tglabs.spotivibe.domain.winReason
 import com.tglabs.spotivibe.domain.outcomeOf
@@ -82,6 +84,8 @@ class LyricsRepository(
      * ini tetap sah.
      */
     private val overrides: LyricsOverrideSource = LyricsOverrideSource.None,
+    /** Jawaban yang ditolak user lewat "Wrong lyrics?". */
+    private val rejections: LyricRejectionSource = LyricRejectionSource.None,
     /**
      * Status konektivitas. Default selalu online supaya konstruksi tanpa
      * monitor tetap sah dan perilakunya sama persis dengan sebelum mode offline.
@@ -189,29 +193,19 @@ class LyricsRepository(
             return@withContext state
         }
 
-        // Layer 1: in-memory (LRU bounded). forceRefresh melewati kedua cache
-        // (tapi tidak override): entri yang ada dipilih tanpa durasi lagu.
-        if (!forceRefresh) memCacheGet(trackId)?.let {
-            Log.d(TAG, "mem-cache hit: $trackId")
-            return@withContext it.toState().also { s -> record(LyricsSource.MemCache, s, null) }
-        }
-
-        // Layer 2: disk
-        if (!forceRefresh) diskCache.get(trackId)?.let { cached ->
-            Log.d(TAG, "disk-cache hit: $trackId (hasContent=${cached.hasContent})")
-            memCachePut(trackId, cached)
-            return@withContext cached.toState()
-                .also { s -> record(LyricsSource.DiskCache, s, null) }
-        }
+        // Layer 1 dan 2: memori lalu disk. forceRefresh melewati keduanya (tapi
+        // tidak override): entri yang ada justru yang mau diganti.
+        val rejected = rejections.idsFor(trackId)
+        if (!forceRefresh) cachedState(trackId, rejected)?.let { return@withContext it }
 
         // Layer 3a: offline. Jaringan sengaja tidak disentuh sama sekali; yang
         // tersisa cuma cadangan basi dari disk.
         if (!network.isOnline.value) {
-            return@withContext offlineFallback(trackId, LyricsState.Offline)
+            return@withContext offlineFallback(trackId, LyricsState.Offline, rejected)
         }
 
         // Layer 3b: network — semua sumber berlomba, dengan retry untuk gangguan sesaat
-        val query = TrackQuery(trackId, title, artist, album, durationMs)
+        val query = TrackQuery(trackId, title, artist, album, durationMs, rejected)
         val maxAttempts = if (allowRetry) MAX_ATTEMPTS else 1
         var lookup = probeNetwork(query)
         var attempt = 1
@@ -247,10 +241,22 @@ class LyricsRepository(
             }
         }
         if (state is LyricsState.Unavailable || state is LyricsState.Offline) {
-            return@withContext offlineFallback(trackId, state)
+            return@withContext offlineFallback(trackId, state, rejected)
         }
         record(LyricsSource.Network, state, (lookup as? LyricsLookup.Found)?.probe)
         state
+    }
+
+    /** Lirik dari memori atau disk. Jawaban yang sudah ditolak user dianggap tidak ada. */
+    private suspend fun cachedState(trackId: String, rejected: Set<String>): LyricsState? {
+        memCacheGet(trackId)?.takeUnless { it.isRejectedIn(rejected) }?.let {
+            Log.d(TAG, "mem-cache hit: $trackId")
+            return it.toState().also { s -> record(LyricsSource.MemCache, s, null) }
+        }
+        val cached = diskCache.get(trackId)?.takeUnless { it.isRejectedIn(rejected) } ?: return null
+        Log.d(TAG, "disk-cache hit: $trackId (hasContent=${cached.hasContent})")
+        memCachePut(trackId, cached)
+        return cached.toState().also { s -> record(LyricsSource.DiskCache, s, null) }
     }
 
     /**
@@ -266,8 +272,9 @@ class LyricsRepository(
      * yang tidak pernah bertanya ke LRCLIB tidak bilang apa-apa soal coverage.
      * Kegagalan jaringan saat online tetap dicatat seperti sebelumnya.
      */
-    private suspend fun offlineFallback(trackId: String, reason: LyricsState): LyricsState {
-        val state = resolveWithStale(reason, diskCache.getStale(trackId))
+    private suspend fun offlineFallback(trackId: String, reason: LyricsState, rejected: Set<String>): LyricsState {
+        val stale = diskCache.getStale(trackId)?.takeUnless { it.isRejectedIn(rejected) }
+        val state = resolveWithStale(reason, stale)
         when {
             state is LyricsState.Ready -> {
                 Log.d(TAG, "stale disk hit: $trackId (alasan: $reason)")
@@ -367,7 +374,11 @@ class LyricsRepository(
 
     private suspend fun LyricsProvider.timedLookup(query: TrackQuery): ProviderAnswer {
         val started = System.nanoTime()
-        val probe = lookup(query)
+        // Jaring terakhir: sumber yang tidak bisa memilih jawaban lain (LRCMux)
+        // cukup dianggap tidak punya.
+        val probe = lookup(query).let {
+            if (it is ProviderProbe.Content && it.result.isRejectedIn(query.rejectedIds)) ProviderProbe.Absent else it
+        }
         return ProviderAnswer(id, probe, elapsedMs = (System.nanoTime() - started) / NANOS_PER_MS)
     }
 

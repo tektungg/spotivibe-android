@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
             preferencesRepository = app.preferencesRepository,
             lyricsRepository = app.lyricsRepository,
             overrideRepository = app.lyricsOverrideRepository,
+            rejectionRepository = app.lyricRejectionRepository,
         )
     }
 

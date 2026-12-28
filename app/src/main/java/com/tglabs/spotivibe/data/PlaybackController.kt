@@ -363,11 +363,15 @@ class PlaybackController(
      * kembali, dan saat durasi lagu baru diketahui. Karena override dicek
      * paling awal di repository, pemanggilan ini otomatis mengambil pilihan
      * terbaru.
+     *
+     * @param discardShown kosongkan layar selama menunggu, untuk lirik yang baru
+     *   saja dinyatakan salah.
      */
-    fun reloadLyrics(forceRefresh: Boolean = false) {
+    fun reloadLyrics(forceRefresh: Boolean = false, discardShown: Boolean = false) {
         val t = source.nowPlaying.value ?: return
+        if (discardShown) applyLyrics(LyricsState.Loading)
         scope.launch {
-            val fetched = fetchFor(t, allowRetry = false, forceRefresh = forceRefresh)
+            val fetched = fetchFor(t, allowRetry = discardShown, forceRefresh = forceRefresh)
             if (shouldApplyFetchedLyrics(t.id, source.nowPlaying.value?.id)) applyLyrics(fetched)
         }
     }

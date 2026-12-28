@@ -26,6 +26,10 @@ data class HeaderMenuActions(
     val onOpenSettings: () -> Unit,
     /** Null = tidak ada lagu untuk disinkronkan, item disembunyikan. */
     val onSyncSong: (() -> Unit)? = null,
+    /** Tolak lirik yang tampil. Null = tidak ada lirik yang bisa ditolak. */
+    val onWrongLyrics: (() -> Unit)? = null,
+    /** Cari ulang dari semua sumber. Null = lagu ini memakai lirik tersimpan. */
+    val onFetchAgain: (() -> Unit)? = null,
     /** Hanya true kalau lagu ini punya lirik tersimpan permanen. */
     val showForgetOverride: Boolean = false,
     val onForgetOverride: () -> Unit = {},
@@ -71,6 +75,8 @@ fun HeaderOverflowMenu(
             containerColor = sv.bg2,
         ) {
             MenuItem("Search lyrics", sv.ink1) { pilih(actions.onSearchLyrics) }
+            actions.onWrongLyrics?.let { reject -> MenuItem("Wrong lyrics?", sv.ink1) { pilih(reject) } }
+            actions.onFetchAgain?.let { fetch -> MenuItem("Fetch again", sv.ink1) { pilih(fetch) } }
             actions.onSyncSong?.let { sync -> MenuItem("Sync this song", sv.ink1) { pilih(sync) } }
             if (actions.showForgetOverride) {
                 MenuItem("Forget saved lyrics", sv.accent) { pilih(actions.onForgetOverride) }

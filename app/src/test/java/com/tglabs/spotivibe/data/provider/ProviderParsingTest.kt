@@ -10,6 +10,7 @@ import com.tglabs.spotivibe.domain.combineProbes
 import com.tglabs.spotivibe.domain.isInterlude
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -101,6 +102,14 @@ class ProviderParsingTest {
         assertNull(allowedLrcRedUrl("https://evil.example/s/X.ttml"))
         assertNull(allowedLrcRedUrl("https://lrc.red.evil.example/x"))
         assertNull(allowedLrcRedUrl("bukan url"))
+    }
+
+    @Test
+    fun `jawaban yang ditolak dilewati saat memilih`() {
+        val amll = query.copy(rejectedIds = setOf("amll:8269588720193923"))
+        assertNull(pickAmllId(fixture("amll_search.json"), amll))
+        val red = query.copy(rejectedIds = setOf("lrcred:WORD.ttml"))
+        assertNotEquals("https://lrc.red/s/WORD.ttml", pickLrcRedResult(fixture("lrcred_search.json"), red)?.lyricsUrl)
     }
 
     // ── LRCMux ───────────────────────────────────────────────────

@@ -54,6 +54,7 @@ import com.tglabs.spotivibe.ui.component.lyricsOptions
 import com.tglabs.spotivibe.ui.component.MonoEyebrow
 import com.tglabs.spotivibe.ui.component.SelectionActionBar
 import com.tglabs.spotivibe.ui.component.Transport
+import com.tglabs.spotivibe.ui.component.HeaderMenuActions
 import com.tglabs.spotivibe.ui.theme.LocalSvColors
 import com.tglabs.spotivibe.ui.theme.SvIcons
 import com.tglabs.spotivibe.ui.theme.SvRadius
@@ -93,11 +94,7 @@ fun NowPlayingTabletScreen(
     onSeek: (Long) -> Unit,
     onToggleRomanization: () -> Unit,
     onToggleOverlay: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onSearchLyrics: () -> Unit = {},
-    hasRememberedOverride: Boolean = false,
-    onForgetOverride: () -> Unit = {},
-    onSyncSong: (() -> Unit)? = null,
+    menu: HeaderMenuActions,
     modifier: Modifier = Modifier,
 ) {
     val sv = LocalSvColors.current
@@ -341,13 +338,7 @@ fun NowPlayingTabletScreen(
                         // pintunya tidak ada sama sekali karena menunya ditulis
                         // langsung di NPHeader yang tidak dipakai di sini.
                         com.tglabs.spotivibe.ui.component.HeaderOverflowMenu(
-                            actions = com.tglabs.spotivibe.ui.component.HeaderMenuActions(
-                                onSearchLyrics = onSearchLyrics,
-                                onOpenSettings = onOpenSettings,
-                                onSyncSong = onSyncSong,
-                                showForgetOverride = hasRememberedOverride,
-                                onForgetOverride = onForgetOverride,
-                            ),
+                            actions = menu,
                         )
                     }
                 }

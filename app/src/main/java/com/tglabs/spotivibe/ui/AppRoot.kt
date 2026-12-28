@@ -7,7 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tglabs.spotivibe.domain.LyricsState
 import com.tglabs.spotivibe.domain.UiState
+import com.tglabs.spotivibe.ui.component.HeaderMenuActions
 import com.tglabs.spotivibe.ui.component.PlayerSectionActions
 import com.tglabs.spotivibe.ui.component.SongSyncDialog
 import com.tglabs.spotivibe.ui.screen.LyricsSearchActions
@@ -132,6 +134,9 @@ private fun MainRoute(
     onNavigate: (Route) -> Unit,
 ) {
     var showSongSync by rememberSaveable { mutableStateOf(false) }
+    val hasSaved = viewModel.hasRememberedOverride.collectAsStateWithLifecycle().value
+    val playing = state as? UiState.Playing
+    val canReject = (playing?.lyricsState as? LyricsState.Ready)?.result?.answerId != null
     MainScreen(
         state = state,
         onGrantAccess = actions.openNotificationAccess,
@@ -143,13 +148,17 @@ private fun MainRoute(
         onToggleOverlay = actions.toggleOverlay,
         onToggleDarkMode = { viewModel.toggleDarkMode() },
         onBumpFontSize = { delta -> viewModel.bumpFontSize(delta) },
-        onOpenSettings = { onNavigate(Route.Settings) },
-        onSearchLyrics = { onNavigate(Route.Search) },
-        hasRememberedOverride = viewModel.hasRememberedOverride.collectAsStateWithLifecycle().value,
-        onForgetOverride = { viewModel.forgetOverride() },
-        onSyncSong = { showSongSync = true },
+        menu = HeaderMenuActions(
+            onSearchLyrics = { onNavigate(Route.Search) },
+            onOpenSettings = { onNavigate(Route.Settings) },
+            onSyncSong = { showSongSync = true },
+            // Lirik tersimpan punya pintunya sendiri: "Forget saved lyrics".
+            onWrongLyrics = { viewModel.rejectShownLyrics() }.takeIf { canReject && !hasSaved },
+            onFetchAgain = { viewModel.fetchLyricsAgain() }.takeIf { !hasSaved },
+            showForgetOverride = hasSaved,
+            onForgetOverride = { viewModel.forgetOverride() },
+        ),
     )
-    val playing = state as? UiState.Playing
     if (showSongSync && playing != null) {
         SongSyncDialog(
             title = playing.track.title,

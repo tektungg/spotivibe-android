@@ -16,6 +16,8 @@ data class TrackQuery(
     val artist: String,
     val album: String,
     val durationMs: Long,
+    /** Jawaban yang sudah ditolak user untuk lagu ini; sumber harus memberi yang lain. */
+    val rejectedIds: Set<String> = emptySet(),
 ) {
     /**
      * ID Spotify polos, bagian terakhir URI. Null untuk lagu dari player lain
@@ -31,7 +33,7 @@ data class TrackQuery(
     val durationWholeSec: Int get() = (durationMs / MS_PER_SECOND_LONG).toInt().coerceAtLeast(0)
 
     /** Lagu ini dalam bentuk yang dipakai pemilihan kandidat LRCLIB. */
-    val selectionTarget: SelectionTarget get() = SelectionTarget(title, artist, album, durationSec)
+    val selectionTarget: SelectionTarget get() = SelectionTarget(title, artist, album, durationSec, rejectedIds)
 
     private companion object {
         const val MS_PER_SECOND = 1000.0

@@ -49,8 +49,7 @@ fun lrclibAnswerId(id: Long?): String? = id?.takeIf { it > 0 }?.let { "lrclib:$i
 
 private val LyricsCandidate.isSynced: Boolean get() = !result.synced.isNullOrEmpty()
 
-fun LyricsCandidate.isRejectedBy(target: SelectionTarget): Boolean =
-    result.answerId != null && result.answerId in target.rejectedIds
+fun LyricsCandidate.isRejectedBy(target: SelectionTarget): Boolean = result.isRejectedIn(target.rejectedIds)
 
 private fun LyricsCandidate.isSameTrack(target: SelectionTarget): Boolean =
     tracksMatch(target.title, target.artist, title, artist)

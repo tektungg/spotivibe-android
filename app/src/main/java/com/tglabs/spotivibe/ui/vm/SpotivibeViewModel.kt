@@ -27,6 +27,7 @@ class SpotivibeViewModel(
     private val preferencesRepository: PreferencesRepository,
     private val lyricsRepository: com.tglabs.spotivibe.data.LyricsRepository,
     private val overrideRepository: com.tglabs.spotivibe.data.LyricsOverrideRepository,
+    private val rejectionRepository: com.tglabs.spotivibe.data.LyricRejectionRepository,
 ) : ViewModel() {
 
     // ── Pencarian lirik manual ───────────────────────────────────
@@ -139,6 +140,33 @@ class SpotivibeViewModel(
         viewModelScope.launch {
             overrideRepository.forget(trackId)
             controller.reloadLyrics()
+        }
+    }
+
+    // ── Lirik salah ──────────────────────────────────────────────
+
+    /**
+     * Tolak lirik yang sedang tampil untuk lagu ini, lalu cari penggantinya.
+     * Pilihan sesi ikut dilepas; kalau tidak, ia terus menang atas hasil baru.
+     */
+    fun rejectShownLyrics() {
+        val shown = controller.lyrics.value ?: return
+        val answerId = shown.answerId ?: return
+        val trackId = controller.track.value?.id?.takeIf { it == shown.trackId } ?: return
+        viewModelScope.launch {
+            rejectionRepository.reject(trackId, answerId)
+            overrideRepository.forget(trackId)
+            controller.reloadLyrics(forceRefresh = true, discardShown = true)
+        }
+    }
+
+    /** Lupakan semua penolakan untuk lagu ini dan tanya semua sumber lagi, melewati cache. */
+    fun fetchLyricsAgain() {
+        val trackId = controller.track.value?.id ?: return
+        viewModelScope.launch {
+            rejectionRepository.clear(trackId)
+            overrideRepository.forget(trackId)
+            controller.reloadLyrics(forceRefresh = true, discardShown = true)
         }
     }
 
@@ -357,6 +385,7 @@ class SpotivibeViewModel(
         private val preferencesRepository: PreferencesRepository,
         private val lyricsRepository: com.tglabs.spotivibe.data.LyricsRepository,
         private val overrideRepository: com.tglabs.spotivibe.data.LyricsOverrideRepository,
+        private val rejectionRepository: com.tglabs.spotivibe.data.LyricRejectionRepository,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -365,6 +394,7 @@ class SpotivibeViewModel(
                 preferencesRepository,
                 lyricsRepository,
                 overrideRepository,
+                rejectionRepository,
             ) as T
         }
     }

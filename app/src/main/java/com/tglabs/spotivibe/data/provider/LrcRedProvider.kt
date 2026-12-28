@@ -62,6 +62,7 @@ internal fun pickLrcRedResult(searchJson: String, query: TrackQuery): LrcRedResu
     return ProviderJson.parse<LrcRedSearchResponse>(searchJson)?.results.orEmpty()
         .filter { titlesMatch(query.title, it.trackName.orEmpty()) }
         .filter { artistsMatch(query.artist, it.artistName.orEmpty()) }
+        .filterNot { r -> r.lyricsUrl?.let(::allowedLrcRedUrl)?.let(::lrcRedAnswerId) in query.rejectedIds }
         .filter { r -> target == null || r.duration?.let { abs(it - target) <= SYNC_DURATION_TOLERANCE_SEC } == true }
         .sortedWith(
             compareBy(

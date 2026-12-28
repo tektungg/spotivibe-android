@@ -91,6 +91,8 @@ class FileLyricsOverrideStore(private val dir: File) : LyricsOverrideStore {
          */
         val synced: List<LyricsCache.SyncedLineDto>?,
         val plain: String?,
+        /** [LyricsResult.answerId]. Null di berkas lama. */
+        val answerId: String? = null,
     ) {
         fun toDomain(): LyricsOverride = LyricsOverride(
             trackId = trackId,
@@ -100,6 +102,7 @@ class FileLyricsOverrideStore(private val dir: File) : LyricsOverrideStore {
                 trackId = trackId,
                 synced = synced?.map { it.toLine() }?.withPositionalIds(),
                 plain = plain,
+                answerId = answerId,
             ),
         )
     }
@@ -110,6 +113,7 @@ class FileLyricsOverrideStore(private val dir: File) : LyricsOverrideStore {
         savedAtMs = savedAtMs,
         synced = result.synced?.map { it.toDto() },
         plain = result.plain,
+        answerId = result.answerId,
     )
 
     companion object {

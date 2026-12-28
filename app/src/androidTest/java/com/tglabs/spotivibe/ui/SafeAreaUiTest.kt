@@ -16,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tglabs.spotivibe.domain.LyricsState
 import com.tglabs.spotivibe.domain.NowPlaying
 import com.tglabs.spotivibe.domain.UiState
+import com.tglabs.spotivibe.ui.component.HeaderMenuActions
 import com.tglabs.spotivibe.ui.screen.NowPlayingScreen
 import com.tglabs.spotivibe.ui.screen.NowPlayingTabletScreen
 import com.tglabs.spotivibe.ui.screen.SettingsScreen
@@ -82,7 +83,7 @@ class SafeAreaUiTest {
                         onTogglePlayPause = {}, onNext = {}, onPrevious = {}, onSeek = {},
                         onToggleRomanization = {}, onToggleOverlay = {},
                         onToggleDarkMode = {}, onBumpFontSize = {},
-                        onOpenSettings = {},
+                        menu = HeaderMenuActions(onSearchLyrics = {}, onOpenSettings = {}),
                     )
                 }
             }
@@ -105,7 +106,7 @@ class SafeAreaUiTest {
                     NowPlayingTabletScreen(
                         state = playing,
                         onTogglePlayPause = {}, onNext = {}, onPrevious = {}, onSeek = {},
-                        onToggleRomanization = {}, onToggleOverlay = {}, onOpenSettings = {},
+                        onToggleRomanization = {}, onToggleOverlay = {}, menu = HeaderMenuActions(onSearchLyrics = {}, onOpenSettings = {}),
                     )
                 }
             }
