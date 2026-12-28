@@ -29,6 +29,8 @@ Android native companion untuk player musik apa pun — Spotify, YouTube Music, 
   - Jepang (kana + kanji) → Romaji Hepburn via [kuromoji-ipadic](https://github.com/atilika/kuromoji)
   - Korea (Hangul) → Revised Romanization (port internal dari rules pemerintah)
   - Mandarin (Hanzi) → Pinyin dengan tone marks via [pinyin4j](https://github.com/belerweb/pinyin4j)
+  - Romanisasi bawaan TTML menang atas hasil lokal. Detail di
+    [Romanisasi](#romanisasi)
   - Tombol toggle cuma muncul saat lirik mengandung script non-Latin **yang
     didukung varian ini**. Varian `lite` tidak membawa kamus Jepang, jadi
     tombolnya tidak muncul untuk lagu Jepang di sana
@@ -36,6 +38,9 @@ Android native companion untuk player musik apa pun — Spotify, YouTube Music, 
     Jepang dan hangul eksklusif milik Korea, tapi kanji dipakai bersama Jepang
     dan Mandarin. Kalau diputuskan per baris, baris Jepang yang isinya kanji saja
     keluar sebagai pinyin di tengah lagu yang selebihnya romaji
+- **Wrong lyrics?** dan **Fetch again** di menu ⋮ — tolak lirik yang salah dan
+  langsung cari jawaban lain, atau tanya ulang semua sumber. Detail di
+  [Menolak lirik yang salah](#menolak-lirik-yang-salah)
 - **Sync offset tiga lapis** — global, per perangkat output (mobil, earbud,
   speaker HP masing-masing punya jedanya sendiri), dan per lagu lewat menu
   "Sync this song". Detail di [Sync lirik](#sync-lirik)
@@ -52,9 +57,9 @@ Android native companion untuk player musik apa pun — Spotify, YouTube Music, 
   tiga titik yang menyala bergantian lalu menyusut tepat sebelum baris
   berikutnya (`domain/Interlude.kt`), menggantikan "♪" yang diam
 - **Notification dengan synced lyrics** — baris prev/current/next karaoke-style di pull-down + lock screen
-- **Floating overlay** full-width, draggable Y, di atas app lain — mini bar (collapsed) ↔ expanded card (tap-to-expand)
+- **Floating overlay** full-width, draggable Y, di atas app lain — mini bar (collapsed) ↔ expanded card (tap-to-expand). Di mini bar, baris panjang berjalan mengikuti nyanyian dan baris berikutnya tampil redup sebelum dinyanyikan ([Overlay satu baris](#overlay-satu-baris))
 - **Dynamic accent color** — Palette API extract dari album cover (clamped HSV agar readable di dark theme)
-- **Disk-based lyrics cache** — 30 hari positive / 1 hari negative TTL, LRU memory cache bounded 50 entries
+- **Disk-based lyrics cache** — 30 hari positive / 6 jam negative TTL, LRU memory cache bounded 50 entries
 - **Offline mode** — lirik yang pernah dimuat tetap tampil tanpa internet berapa
   pun umurnya, nol panggilan jaringan saat offline, eyebrow header "OFFLINE",
   dan lirik yang gagal dimuat diambil sendiri begitu jaringan kembali. Detail di
@@ -335,24 +340,30 @@ di `domain/ProviderRace.kt` dan diuji tanpa jaringan:
 
 | Sumber | Peringkat | Dicocokkan lewat | Format | Kode |
 |---|---|---|---|---|
-| AMLL (`api.amll.dev`) | 10 | ID Spotify di `spotifyIds` (pasti) | TTML | `AmllProvider` |
+| AMLL (`api.amll.dev`) | 10 | ID Spotify di `spotifyIds` (pasti); judul + artis untuk player lain | TTML | `AmllProvider` |
 | lrc.red (`lrc.red/api/v1`) | 20 | judul + artis + durasi ±5 s | TTML | `LrcRedProvider` |
-| LRCMux (`api.lrcmux.dev`) | 30 | dicocokkan server (artis, judul, durasi) | JSON per kata | `LrcMuxProvider` |
-| LRCLIB (`lrclib.net`) | 100 | `/get` + `/search`, durasi | LRC | `LrclibProvider` |
+| LRCMux (`api.lrcmux.dev`) | 30 | dicocokkan server, lalu judul + artis diperiksa ulang | JSON per kata | `LrcMuxProvider` |
+| LRCLIB (`lrclib.net`) | 100 | `/get` + `/search`, judul + artis, versi bahasa, durasi | LRC | `LrclibProvider` |
 
-Pemenang: dalam toleransi durasi dulu, lalu timing paling halus, lalu
-peringkat. Perlombaan berhenti begitu pemenang sementara per kata dan tidak ada
-sumber berperingkat lebih tinggi yang masih jalan, atau 3 detik setelah konten
-pertama datang; sisanya dibatalkan, termasuk request HTTP-nya.
+Pemenang: jawaban yang cocok lewat **ID lagu** dan minimal bertimer per baris
+dulu, lalu yang dalam toleransi durasi, lalu timing paling halus, lalu
+peringkat. ID yang cocok membuktikan rekamannya; judul yang mirip tidak, sehalus
+apa pun timing-nya. Perlombaan berhenti begitu jawaban ber-ID itu datang, atau
+pemenang sementara per kata dan tidak ada sumber berperingkat lebih tinggi yang
+masih jalan, atau 3 detik setelah konten pertama datang; sisanya dibatalkan, termasuk request HTTP-nya.
 
 Keputusan yang disengaja:
 
-- **AMLL hanya lewat ID Spotify.** Pencariannya fuzzy: untuk "Blinding Lights"
-  item pertamanya "Wasted Times". Lebih baik tidak dapat lirik dari sini
+- **AMLL lewat ID kalau lagunya dari Spotify.** Pencariannya fuzzy: untuk
+  "Blinding Lights" item pertamanya "Wasted Times". Lagu dari player lain tidak
+  punya ID, jadi dicocokkan lewat judul dan artis yang ketat. Lebih baik tidak dapat lirik dari sini
   daripada lirik lagu lain yang timing-nya meyakinkan.
 - **lrc.red menolak remix, live, cover.** Hasil pencariannya memuat versi
   remix dan cover oleh artis lain dengan durasi mirip (`domain/TrackMatch.kt`).
   URL TTML-nya hanya diambil kalau https dan host-nya `lrc.red`.
+- **LRCMux diperiksa ulang.** Judul dan artis di jawabannya harus cocok dengan
+  yang diminta. 404 darinya berarti "belum pasti", bukan "tidak ada": lagu yang
+  baru pertama ditanyakan bisa terisi belakangan.
 - **BiniLyrics tidak dipanggil.** API-nya me-redirect 307 ke `lrc.red/api/v1`,
   jadi lrc.red dipanggil langsung.
 - **Cache negatif tetap milik LRCLIB.** Tanpa konten, "tidak ada" dari LRCLIB
@@ -376,8 +387,11 @@ Keputusan yang disengaja:
   kehilangan duet dan vokal latar setelah restart.
 - Settings → **Community lyrics** mematikan ketiganya; app kembali ke LRCLIB
   saja. Statistik **COMMUNITY WON** menunjukkan seberapa sering mereka menang.
-- `LYRICS_SELECTION_VERSION` naik ke 2, jadi cache dari era LRCLIB-saja dipilih
-  ulang saat online dan tetap jadi cadangan offline.
+- `LYRICS_SELECTION_VERSION` sekarang 3. Cache dari aturan lama dipilih ulang
+  saat online dan tetap jadi cadangan offline.
+- **Satu baris log per lookup** (`lookupTrace`, tag `LyricsRepository`): tiap
+  sumber dengan tier, tulisan, ID jawaban atau alasan gagalnya, dan lamanya, lalu
+  pemenang beserta alasannya. Tidak pernah memuat teks lirik.
 - Spicy Lyrics API sengaja tidak dipakai: butuh kunci `sl_pk_`.
 
 Lane periodik ke API sungguhan (tidak jalan di gate test):
@@ -385,6 +399,19 @@ Lane periodik ke API sungguhan (tidak jalan di gate test):
 ```bash
 SPOTIVIBE_LIVE=1 ./gradlew testFullDebugUnitTest --tests "*LiveProvidersTest"
 ```
+
+#### Menolak lirik yang salah
+
+Setiap jawaban punya ID (`lrclib:<id>`, `amll:<id>`, `lrcmux:<isrc>`,
+`lrcred:<berkas>`). **Wrong lyrics?** mencatat ID yang sedang tampil sebagai
+salah untuk lagu itu, lalu mencari lagi; jawaban itu dilewati di semua sumber,
+cache, dan cadangan offline. **Fetch again** menghapus penolakan lagu itu dan
+melewati cache. Penolakan disimpan di `filesDir/lyric-rejections.json`, maksimal
+200 lagu, yang paling lama dibuang dulu (`domain/LyricRejections.kt`).
+
+Kedua item tersembunyi selama lagu memakai lirik yang disimpan user sendiri; di
+situ "Forget saved lyrics" yang berlaku. Pemilih sumber sengaja tetap
+menampilkan jawaban yang ditolak: pilihan eksplisit user menang.
 
 ### Parsing TTML: suku kata, vokal latar, duet
 
@@ -397,8 +424,9 @@ yang hanya bisa datang dari TTML:
 | `<span begin end>` berdempetan | `SyncedWord` per suku kata, spasi = batas kata | karaoke per suku kata |
 | `ttm:role="x-bg"` | `SyncedLine.background` | teks kecil miring di bawah baris |
 | `ttm:agent` selain penyanyi utama | `oppositeAligned = true` | rata kanan |
-| `ttm:role="x-translation"` / `x-roman` | dibuang | (romanisasi app sendiri) |
-| `end` baris → `begin` berikutnya >= 3 s | baris kosong disisipkan | titik-titik jeda |
+| `ttm:role="x-roman"` | `SyncedLine.romanization` | menggantikan romanisasi lokal |
+| `ttm:role="x-translation"`, `x-roman` di dalam `x-bg` | dibuang | — |
+| akhir kata terakhir → `begin` berikutnya >= 3 s | baris kosong disisipkan | titik-titik jeda |
 
 Penyanyi utama adalah agent yang pertama dipakai sebuah baris, dan agent
 bertipe `group` (paduan suara) tidak pernah dianggap pihak kedua duet. Baris
@@ -408,6 +436,37 @@ salah terbaca sebagai penanda jeda.
 Parser memakai `javax.xml.parsers` (DOM), bukan `XmlPullParser`: yang kedua
 cuma stub di unit test JVM. Dokumen ber-DOCTYPE ditolak sebelum diparse, yang
 menutup XXE dan entity expansion di implementasi parser mana pun.
+
+### Jeda instrumental
+
+`insertInterludeMarkers` (`domain/Interlude.kt`) menyisipkan baris kosong di
+setiap jeda >= 3 detik antara akhir satu baris dan awal baris berikutnya. Akhir
+baris ditentukan `sungEndMs`, berurutan:
+
+1. Kata utama terakhir. Sebagian TTML menulis `end` baris sampai awal baris
+   berikutnya, jadi `end` saja menyembunyikan jedanya.
+2. `end` dari sumber.
+3. Taksiran, hanya untuk rentang di atas 8 detik: 0,35 detik per huruf tanpa
+   spasi, minimal 4 dan maksimal 12 detik. LRC tidak punya waktu akhir, dan tanpa
+   ini solo 30 detik terlihat seperti satu baris yang dinyanyikan 30 detik.
+
+Penanda berlaku saat parse dan saat memuat dari cache, jadi lirik lama ikut
+mendapatkannya. Taksiran bisa meleset untuk nada yang ditahan sangat lama.
+Outro setelah baris terakhir tidak diberi titik: tidak ada baris yang ditunggu.
+
+### Romanisasi
+
+Jepang dieja Hepburn (`domain/Hepburn.kt`): vokal panjang bermakron (tōkyō),
+partikel は を へ jadi wa, o, e, `n'` hanya sebelum vokal atau y, dan う di ujung
+kata kerja tetap ditulis (思う "omou"). Kuromoji memecah kata kerja per morfem,
+jadi akhirannya digabung dulu (行った "itta", bukan "i ta",
+`data/JapaneseTranscriber.kt`). Kata yang tidak ada di kamus dibaca dari
+kananya. Tanda baca CJK jadi tanda baca Latin, dan romanisasi yang sama dengan
+teks barisnya tidak ditampilkan.
+
+`x-roman` dari TTML menang per baris, karena penulisnya mendengar lagunya
+sedangkan kamus tidak. Korea tidak menerapkan liaison antar suku kata, dan
+Mandarin memakai bacaan pertama untuk huruf berbacaan ganda.
 
 ### Animasi karaoke
 
@@ -468,7 +527,8 @@ Yang masuk cache HANYA jawaban sungguhan:
 | Hasil lookup | Ditulis? | TTL |
 |---|---|---|
 | Ada lirik | ya | 30 hari |
-| LRCLIB memastikan tidak ada | ya, penanda kosong | 1 hari |
+| Semua yang ditanya memastikan tidak ada | ya, penanda kosong | 6 jam |
+| Tidak ada, tapi ada sumber yang belum pasti | ya, penanda kosong | 1 jam |
 | Gagal dijangkau (jaringan, timeout, 5xx, 429) | **tidak sama sekali** | — |
 
 Dulu semua exception ditelan jadi satu hasil kosong yang tetap ditulis ke disk
@@ -481,22 +541,29 @@ tidak ada.** Kalau salah satunya gagal dijangkau, kita tidak benar-benar tahu,
 karena yang gagal itu mungkin justru punya liriknya. 404 dari `/get` dihitung
 sebagai jawaban sungguhan; 429 dan 5xx tidak.
 
-**Memilih lirik: synced dulu, durasi paling mirip.** Semua kandidat (`/get` dan
-setiap item `/search`) diberi peringkat oleh `pickBestCandidate`
-(`domain/LyricsSelection.kt`):
+**Memilih lirik: versi bahasa dulu, baru peringkat.** Kandidat dari `/get` dan
+`/search` yang judul atau artisnya tidak cocok dibuang. Lalu disaring menurut
+tulisannya (`domain/LyricScript.kt`): kalau judul atau album menyebut versi
+("Japanese Ver."), hanya tulisan itu yang dipakai; kalau tidak, tulisan yang
+dimiliki mayoritas kandidat berdurasi cocok. Satu unggahan versi Jepang dengan
+durasi lebih pas jadi tidak bisa mengalahkan lirik Korea lagu aslinya. Sisanya
+diberi peringkat oleh `pickBestCandidate` (`domain/LyricsSelection.kt`):
 
 | Urutan | Kunci |
 |---|---|
 | 1 | Synced dengan selisih durasi ≤ 5 s, lalu plain ≤ 5 s, lalu synced di luar toleransi, lalu plain di luar toleransi |
-| 2 | Selisih durasi terhadap lagu yang sedang diputar, terkecil dulu |
-| 3 | `/get` sebelum `/search` (ikut dicocokkan dengan album) |
+| 2 | Lirik utuh sebelum yang tipis (di bawah 3 baris atau 8 kata) |
+| 3 | Album yang sama |
+| 4 | Selisih durasi terhadap lagu yang sedang diputar, terkecil dulu |
+| 5 | `/get` sebelum `/search` |
 
 Dulu konten `/get` selalu menang walau cuma plain, dan dari `/search` diambil
 item synced pertama tanpa melihat durasi, sehingga versi live atau extended bisa
 terpilih. Toleransi 5 s ada karena synced dari versi berdurasi lain punya
 timestamp yang meleset di sepanjang lagu; `/get` LRCLIB sendiri hanya
-menoleransi ±2 s. Jalur cepat (tidak menunggu `/search`) kini hanya untuk `/get`
-yang synced dengan selisih durasi ≤ 1 s.
+menoleransi ±2 s. `/get` selalu dinilai bersama `/search`, karena sendirian ia tidak
+bisa ketahuan salah bahasa. `/get` yang synced, utuh, dan selisih durasinya ≤ 1 s
+menunggu `/search` paling lama 2,5 s lagi.
 
 Setiap entri cache mencatat `selectionVersion`. Entri dari aturan lama dianggap
 basi: saat online lagunya dipilih ulang, saat offline tetap tersaji sebagai
@@ -596,6 +663,24 @@ Tap baris untuk seek mengompensasi offset (`seekTargetMs`). Tanpa itu, dengan
 offset non-nol tap baris mendarat di posisi yang justru membuat baris
 berikutnya yang menyala.
 
+#### Overlay satu baris
+
+Layar utama membungkus baris panjang dan selalu memperlihatkan baris berikutnya.
+Mini bar overlay tidak, jadi ia punya dua aturan sendiri:
+
+- **Pratinjau** (`domain/LyricPreview.kt`): baris berikutnya tampil redup paling
+  cepat 1 detik sebelum mulai, tidak pernah sebelum kata terakhir baris
+  sebelumnya selesai, lalu menyala di waktu aslinya. Diterbitkan sebagai
+  `displayLineIndex`; `currentLineIndex` tidak berubah. LRC per baris yang rapat
+  tidak punya pratinjau, karena akhir nyanyiannya tidak diketahui.
+- **Teks berjalan** (`domain/LyricMarquee.kt`, `ui/overlay/MarqueeText.kt`): tiap
+  kata sudah terlihat penuh saat mulai dinyanyikan, dan teks tidak pernah mundur.
+  Tanpa waktu per kata, teks bergeser rata selama 75% rentang barisnya. Frame
+  hanya diminta selama teks memang bergerak.
+
+Notification tidak memakai pratinjau: tiga barisnya sudah memuat baris
+berikutnya, dan satu pembaruan tambahan per baris menggandakan laju post.
+
 #### Offset tiga lapis
 
 Offset yang dipakai engine adalah jumlah tiga lapis (`domain/SyncOffsets.kt`):
@@ -604,7 +689,7 @@ Offset yang dipakai engine adalah jumlah tiga lapis (`domain/SyncOffsets.kt`):
 |---|---|---|---|
 | Global | Settings → Sync offset | `lyrics_offset_ms` | ±2000 ms |
 | Perangkat output | Settings → This output | `device_offset_<hash>` | ±2000 ms |
-| Lagu | Menu ⋮ → Sync this song | `song_offset_<track id>` | ±2000 ms |
+| Lagu | Menu ⋮ → Sync this song (langkah 50 ms) | `song_offset_<track id>` | ±2000 ms |
 
 Jumlahnya dijepit ±5000 ms. Lewat dari itu yang salah bukan sync-nya tapi
 liriknya (versi lain lagunya), dan obatnya pencarian lirik.

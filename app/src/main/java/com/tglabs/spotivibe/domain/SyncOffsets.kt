@@ -38,8 +38,8 @@ const val DEVICE_OFFSET_MAX_MS = 2000
  */
 const val TOTAL_OFFSET_LIMIT_MS = 5000
 
-/** Langkah tombol −/+ di dialog sync per lagu. */
-const val SONG_OFFSET_STEP_MS = 100
+/** Langkah tombol −/+ di dialog sync per lagu. Lebih halus dari 50 ms tidak terasa bedanya. */
+const val SONG_OFFSET_STEP_MS = 50
 
 fun clampSongOffsetMs(nilai: Int?): Int =
     (nilai ?: 0).coerceIn(SONG_OFFSET_MIN_MS, SONG_OFFSET_MAX_MS)
