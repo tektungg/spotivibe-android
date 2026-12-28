@@ -6,7 +6,7 @@ Dua varian APK. Bedanya **hanya** dukungan romanisasi Jepang.
 | `spotivibe-<versi>-lite.apk` | tidak | ya | ya |
 
 Varian `lite` jauh lebih kecil karena tidak membawa kamus IPADIC milik
-kuromoji, yang mengisi 81% ukuran varian penuh. Kanji tidak bisa diromanisasi
+kuromoji, yang mengisi sebagian besar varian penuh. Kanji tidak bisa diromanisasi
 tanpa kamus morfologis, jadi tidak ada versi ringan dari kemampuan itu:
 pilihannya memuat kamusnya atau tidak mendukung Jepang.
 

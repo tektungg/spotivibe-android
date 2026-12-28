@@ -24,8 +24,9 @@ fun shouldApplyFetchedLyrics(fetchedForTrackId: String?, currentTrackId: String?
 /**
  * Index baris aktif diterbitkan hanya kalau berubah.
  *
- * Ticker berjalan terus selama lagu main. Menerbitkan nilai yang sama setiap
- * tick membangunkan seluruh konsumen: layar, notification, dan overlay.
+ * Ticker juga bangun saat player melapor atau layar menyala, sering kali di
+ * baris yang sama. Menerbitkannya lagi membangunkan seluruh konsumen: layar,
+ * notification, dan overlay.
  */
 fun shouldPublishLineIndex(baru: Int, sekarang: Int): Boolean = baru != sekarang
 

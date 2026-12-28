@@ -70,7 +70,7 @@ Android native companion untuk player musik apa pun — Spotify, YouTube Music, 
 
 - Kotlin + Jetpack Compose (Material 3)
 - MediaSession Android (`MediaSessionManager` + NotificationListenerService kosong) untuk player apa pun
-- LRCLIB via Retrofit + Moshi; AMLL, lrc.red, LRCMux via OkHttp
+- Semua sumber lirik via OkHttp; JSON via Moshi dengan adapter buatan KSP, tanpa refleksi
 - Room (gak dipakai — JSON file cache lebih simple)
 - DataStore Preferences untuk persist toggle
 - Coroutines + StateFlow reactive
@@ -143,11 +143,11 @@ jatuh ke debug signing.
 
 | Varian | Jepang | Korea | Mandarin | Ukuran |
 |---|---|---|---|---|
-| `full` | ya | ya | ya | ~15,8 MB |
-| `lite` | tidak | ya | ya | ~3 MB |
+| `full` | ya | ya | ya | ~10,3 MB |
+| `lite` | tidak | ya | ya | ~2,2 MB |
 
 Bedanya **hanya** dukungan romanisasi Jepang. Kamus IPADIC milik kuromoji
-mengisi 12,71 dari 15,75 MB APK, yaitu 81% ukurannya untuk satu bahasa. Kanji
+mengisi sekitar 8 dari 10,3 MB APK untuk satu bahasa. Kanji
 tidak bisa diromanisasi tanpa kamus morfologis, jadi tidak ada versi ringan dari
 kemampuan itu: pilihannya memuat kamusnya atau tidak mendukung Jepang.
 
@@ -157,6 +157,12 @@ kamus, dan tabel pinyin4j cuma 0,21 MB.
 Play Feature Delivery tidak dipakai karena distribusinya lewat GitHub Releases,
 bukan Play Store, dan modul on-demand butuh Play.
 
+Kamusnya ikut sebagai `.xz`, bukan isi jar aslinya. `CompressIpadicTask` di
+`buildSrc/` menulisnya saat build, dan `XzResources` membukanya per blok di
+beberapa core. Di emulator, muat pertama jadi 287 ms (sebelumnya 164 ms) sebagai
+ganti APK yang 5 MB lebih kecil. Kamus yang tidak dipakai 10 menit dilepas dari
+memori (33 MB heap) dan dimuat lagi saat ada baris Jepang baru.
+
 Pemisahannya bergantung pada satu syarat: tidak ada kode di `src/main/` yang
 menyebut `com.atilika.kuromoji`. Satu import saja membuat varian `lite` gagal
 compile. `FlavorGuardTest` memindai sumbernya dan menangkap itu lebih awal,
@@ -165,6 +171,26 @@ sekaligus memastikan tiga deklarasi per-varian tetap sepakat satu sama lain.
 applicationId keduanya **sama**, jadi yang satu menimpa yang lain saat dipasang.
 Itu disengaja: dua app terpasang berbarengan akan berebut redirect auth
 `spotivibe://callback`.
+
+## Baseline Profile
+
+`app/src/main/generated/baselineProfiles/baseline-prof.txt` berisi kode yang
+boleh dikompilasi ART lebih dulu. Build biasa dan CI hanya membacanya. Rekam
+ulang setelah layar utama, daftar lirik, atau versi Compose berubah:
+
+```bash
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:generateBaselineProfile
+```
+
+Selalu isi `ANDROID_SERIAL` dengan emulator: perekaman mencopot Spotivibe
+beserta datanya dari device yang dipakai. Butuh Android 13 ke atas dan internet.
+Di emulator API 36 profilnya tidak memberi percepatan yang terukur.
+
+## Font
+
+Axis font variable dibatasi ke bobot yang dipakai `Type.kt` lewat
+`scripts/limit_fonts.py`; glyph-nya utuh. Bobot baru di luar batas itu perlu
+font aslinya, lihat keterangan di skripnya.
 
 ## Rilis otomatis lewat GitHub Actions
 
@@ -653,9 +679,11 @@ Yang masih dihitung lokal di UI cuma dua hal, dan keduanya memang murni
 tampilan: posisi slider transport (pakai posisi playback ASLI, tanpa offset)
 dan highlight per-kata untuk LRC enhanced.
 
-Ticker-nya adaptif, bukan interval tetap. Engine menghitung jarak tepat ke
-batas baris berikutnya lalu tidur selama itu, dipotong ke rentang 16 sampai
-250 ms. Interval tetap salah di dua arah sekaligus: terlalu jarang saat lagu
+Ticker-nya tidur tepat sampai batas baris berikutnya, atau sampai ada masukan
+baru: laporan player, lirik, offset, atau layar. Saat pause, tanpa lirik,
+setelah baris terakhir, atau layar mati, tidak ada timer sama sekali. Baris
+aktif berhenti diterbitkan selama layar mati (termasuk always-on display) dan
+langsung menyusul begitu layar menyala. Interval tetap salah di dua arah sekaligus: terlalu jarang saat lagu
 jalan sehingga baris telat menyala, dan terlalu sering saat pause atau saat
 lagu tidak punya lirik sehingga membangunkan CPU tanpa hasil.
 

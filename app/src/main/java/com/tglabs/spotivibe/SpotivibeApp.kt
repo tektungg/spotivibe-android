@@ -34,7 +34,7 @@ import kotlinx.coroutines.flow.stateIn
 
 /**
  * Application-scoped container. Singletons di sini supaya survive Activity
- * recreation tanpa re-init dependencies berat (Retrofit, kuromoji dict, dll).
+ * recreation tanpa re-init dependencies berat (OkHttp, kamus kuromoji, dll).
  *
  * applicationScope adalah CoroutineScope yang hidup selama proses Android hidup —
  * cocok untuk PlaybackController yang harus terus emit ke ViewModel dan
