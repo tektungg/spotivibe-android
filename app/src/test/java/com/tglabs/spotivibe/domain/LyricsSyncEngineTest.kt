@@ -2,6 +2,7 @@ package com.tglabs.spotivibe.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -169,11 +170,11 @@ class LyricsSyncEngineTest {
     // ── Penjadwalan tick ─────────────────────────────────────────
 
     @Test
-    fun `tanpa lirik tidur di interval idle`() {
+    fun `tanpa lirik tidak ada jadwal bangun`() {
         val clock = Clock()
         val e = engine(clock)
         e.onPlayerState(0, clock.nowMs, isPaused = false)
-        assertEquals(500L, e.nextDelayMs(idleMs = 500L))
+        assertNull(e.nextDelayMs())
     }
 
     @Test
@@ -186,23 +187,44 @@ class LyricsSyncEngineTest {
     }
 
     @Test
-    fun `saat pause tidak bangun berulang tanpa perlu`() {
+    fun `saat pause tidak ada jadwal bangun`() {
         val clock = Clock()
         val e = engine(clock)
         e.onLyrics(lines(1_000, 1_010))
         e.onPlayerState(progressMs = 1_000, capturedAtMs = clock.nowMs, isPaused = true)
-        assertEquals(250L, e.nextDelayMs())
+        assertNull(e.nextDelayMs())
     }
 
     @Test
-    fun `delay selalu di rentang aman sepanjang lagu`() {
+    fun `layar mati menghapus jadwal bangun dan menyala mengembalikannya`() {
+        val clock = Clock()
+        val e = playing(clock, 1_000, 1_120)
+        clock.advance(1_000)
+
+        e.onScreen(false)
+        assertNull(e.nextDelayMs())
+
+        e.onScreen(true)
+        assertEquals(120L, e.nextDelayMs())
+    }
+
+    @Test
+    fun `offset negatif di awal lagu tidak membuat tidurnya terlalu pendek`() {
+        val clock = Clock()
+        val e = playing(clock, 3_000, 6_000)
+        e.onOffset(-2_000)
+        // Pratinjau baris pertama di posisi lirik 2.000, yaitu 4.000 posisi lagu.
+        assertEquals(4_000L, e.nextDelayMs())
+    }
+
+    @Test
+    fun `sepanjang lagu bangun sekali per perubahan lalu berhenti`() {
         val clock = Clock()
         val e = playing(clock, 0, 800, 1_600, 2_400, 20_000)
-        repeat(200) {
-            val d = e.nextDelayMs()
-            assertTrue("delay=$d", d in 16L..250L)
-            clock.advance(d)
-        }
+        val delays = generateSequence { e.nextDelayMs()?.also(clock::advance) }.toList()
+        // Baris terakhir setelah jeda panjang punya pratinjau satu detik sebelumnya.
+        assertEquals(20_000L, delays.sum())
+        assertTrue("bangun ${delays.size} kali: $delays", delays.size <= 5)
     }
 
     /**
@@ -219,7 +241,7 @@ class LyricsSyncEngineTest {
         val terlihat = LinkedHashSet<Int>()
         repeat(500) {
             terlihat.add(e.activeIndex())
-            clock.advance(e.nextDelayMs())
+            clock.advance(e.nextDelayMs() ?: return@repeat)
         }
 
         val diharapkan = (0 until rapat.size).toSet()

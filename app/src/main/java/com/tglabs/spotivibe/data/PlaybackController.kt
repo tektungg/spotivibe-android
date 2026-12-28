@@ -16,6 +16,7 @@ import com.tglabs.spotivibe.domain.SyncTrace
 import com.tglabs.spotivibe.domain.SyncedLine
 import com.tglabs.spotivibe.domain.lineAt
 import com.tglabs.spotivibe.domain.pickAccentArgb
+import com.tglabs.spotivibe.domain.runLineTicker
 import com.tglabs.spotivibe.domain.shouldApplyAccent
 import com.tglabs.spotivibe.domain.shouldApplyFetchedLyrics
 import com.tglabs.spotivibe.domain.shouldPreload
@@ -28,7 +29,6 @@ import com.tglabs.spotivibe.ui.theme.AccentLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,7 +48,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - Track yang sedang main (via [PlaybackSource], player apa pun)
  * - Album bitmap (via [PlaybackSource])
  * - Lyrics yang sudah di-fetch (via LyricsRepository)
- * - Current active lyric line — ticker adaptif
+ * - Current active lyric line — ticker berbasis kejadian ([runLineTicker])
  * - Romaji map per baris — auto-compute reactive saat lyrics atau toggle berubah
  *
  * Diobserve oleh ViewModel (UI Activity), NotificationService, dan OverlayManager
@@ -66,6 +65,8 @@ class PlaybackController(
     private val audioOutput: AudioOutputSource = AudioOutputSource.Unknown,
     /** Jejak kejadian untuk debug report. */
     private val trace: SyncTrace = SyncTrace(),
+    /** Layar mati menghentikan ticker baris; lagu, lirik, dan preload jalan terus. */
+    private val screen: ScreenStateSource = ScreenStateSource.AlwaysOn,
 ) {
     /** Diteruskan ke UI untuk badge "Offline". */
     val isOnline: StateFlow<Boolean> = network.isOnline
@@ -169,7 +170,8 @@ class PlaybackController(
         rematchWhenDurationArrives()
         followPlayerPosition()
         followSyncOffsets()
-        runLineTicker()
+        followScreen()
+        scope.launch { runLineTicker(syncEngine, ::publishLineIndex) }
         computeAccentFromArtwork()
         computeRomanization()
     }
@@ -283,13 +285,12 @@ class PlaybackController(
     private fun followPlayerPosition() = scope.launch {
         source.nowPlaying.collect { t ->
             if (t == null) return@collect
+            // Engine membangunkan ticker, jadi seek dan play/pause terasa seketika.
             syncEngine.onPlayerState(
                 progressMs = t.progressMs,
                 capturedAtMs = t.capturedAtMs,
                 isPaused = t.isPaused,
             )
-            // Seek dan play/pause harus terasa seketika, bukan menunggu tick berikutnya.
-            publishLineIndex()
         }
     }
 
@@ -304,21 +305,12 @@ class PlaybackController(
         ).collect { offsets ->
             _syncOffsets.value = offsets
             syncEngine.onOffset(offsets.totalMs)
-            publishLineIndex()
         }
     }
 
-    /**
-     * Ticker adaptif — tidur tepat sampai batas baris berikutnya. Interval tetap
-     * salah di dua arah: terlalu jarang saat lagu jalan (baris telat menyala
-     * sampai setengah detik), terlalu sering saat pause atau saat lagu tidak
-     * punya lirik (bangun tanpa hasil).
-     */
-    private fun runLineTicker() = scope.launch {
-        while (isActive) {
-            publishLineIndex()
-            delay(syncEngine.nextDelayMs(idleMs = IDLE_TICK_MS))
-        }
+    /** Layar menyala lagi: ticker langsung menerbitkan baris yang benar. */
+    private fun followScreen() = scope.launch {
+        screen.isOn.collect(syncEngine::onScreen)
     }
 
     /** Warna aksen dari cover, off main thread. Cache via reference equality. */
@@ -360,10 +352,9 @@ class PlaybackController(
     private fun applyLyrics(state: LyricsState) {
         _lyricsState.value = state
         trace.record(SystemClock.elapsedRealtime(), "lyrics ${source.nowPlaying.value?.id}: ${state::class.simpleName}")
-        // Jangan tunggu tick berikutnya: kalau lirik datang dari cache atau
+        // Engine membangunkan ticker: kalau lirik datang dari cache atau
         // override, baris aktif harus langsung benar.
         syncEngine.onLyrics((state as? LyricsState.Ready)?.result?.synced)
-        publishLineIndex()
     }
 
     /**
@@ -409,7 +400,7 @@ class PlaybackController(
         preferencesRepository.setDeviceOffsetMs(key, ms)
     }
 
-    /** Tanya engine, publikasikan kalau berubah. */
+    /** Tanya engine, publikasikan kalau berubah. Hanya dipanggil [runLineTicker], saat layar menyala. */
     private fun publishLineIndex() {
         val idx = syncEngine.activeIndex()
         if (shouldPublishLineIndex(idx, _currentLineIndex.value)) _currentLineIndex.value = idx
@@ -448,9 +439,6 @@ class PlaybackController(
 
     companion object {
         private const val TAG = "PlaybackController"
-
-        /** Jeda saat tidak ada lirik synced untuk diikuti. */
-        private const val IDLE_TICK_MS = 500L
 
         /** Batas menunggu durasi lagu sebelum mencari lirik tanpa durasi. */
         private const val DURATION_WAIT_MS = 2_000L

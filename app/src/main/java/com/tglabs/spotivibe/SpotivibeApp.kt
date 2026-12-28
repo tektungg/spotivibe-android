@@ -6,6 +6,7 @@ import com.tglabs.spotivibe.data.AndroidAudioOutputMonitor
 import com.tglabs.spotivibe.data.AndroidMediaSessionSource
 import com.tglabs.spotivibe.data.DebugReportCollector
 import com.tglabs.spotivibe.data.AndroidNetworkMonitor
+import com.tglabs.spotivibe.data.AndroidScreenMonitor
 import com.tglabs.spotivibe.data.AudioOutputSource
 import com.tglabs.spotivibe.data.FileLyricsOverrideStore
 import com.tglabs.spotivibe.data.HttpClients
@@ -18,6 +19,7 @@ import com.tglabs.spotivibe.data.PlaybackController
 import com.tglabs.spotivibe.data.PlaybackSource
 import com.tglabs.spotivibe.data.PreferencesRepository
 import com.tglabs.spotivibe.data.RomanizationService
+import com.tglabs.spotivibe.data.ScreenStateSource
 import com.tglabs.spotivibe.data.provider.AmllProvider
 import com.tglabs.spotivibe.data.provider.LrcMuxProvider
 import com.tglabs.spotivibe.data.provider.LrcRedProvider
@@ -61,6 +63,9 @@ class SpotivibeApp : Application() {
 
     /** Perangkat output aktif, untuk offset sync per perangkat. Satu callback seumur proses. */
     val audioOutputMonitor: AudioOutputSource by lazy { AndroidAudioOutputMonitor(this) }
+
+    /** Layar menyala atau mati, untuk ticker baris. Satu receiver seumur proses. */
+    val screenMonitor: ScreenStateSource by lazy { AndroidScreenMonitor(this) }
 
     /** Lirik pilihan user. Disimpan di filesDir, bukan cacheDir. */
     val lyricsOverrideRepository: LyricsOverrideRepository by lazy {
@@ -121,6 +126,7 @@ class SpotivibeApp : Application() {
             network = networkMonitor,
             audioOutput = audioOutputMonitor,
             trace = syncTrace,
+            screen = screenMonitor,
         )
     }
 

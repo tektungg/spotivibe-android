@@ -2,7 +2,7 @@ package com.tglabs.spotivibe.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LyricsSyncTest {
@@ -154,13 +154,13 @@ class LyricsSyncTest {
     // ── nextTickDelayMs ──────────────────────────────────────────
 
     @Test
-    fun `saat pause tidur selama mungkin`() {
-        assertEquals(250L, nextTickDelayMs(nextLineTimeMs = 1_000, lyricsNowMs = 0, isPaused = true))
+    fun `saat pause tidak ada jadwal bangun`() {
+        assertNull(nextTickDelayMs(nextLineTimeMs = 1_000, lyricsNowMs = 0, isPaused = true))
     }
 
     @Test
-    fun `di baris terakhir tidur selama mungkin`() {
-        assertEquals(250L, nextTickDelayMs(nextLineTimeMs = null, lyricsNowMs = 0, isPaused = false))
+    fun `di baris terakhir tidak ada jadwal bangun`() {
+        assertNull(nextTickDelayMs(nextLineTimeMs = null, lyricsNowMs = 0, isPaused = false))
     }
 
     @Test
@@ -172,28 +172,21 @@ class LyricsSyncTest {
     }
 
     @Test
-    fun `batas jauh dipotong supaya tetap responsif terhadap seek`() {
+    fun `batas jauh ditunggu dalam satu kali tidur`() {
         assertEquals(
-            250L,
+            60_000L,
             nextTickDelayMs(nextLineTimeMs = 60_000, lyricsNowMs = 0, isPaused = false),
         )
     }
 
     @Test
     fun `batas yang sudah lewat tidak jadi busy loop`() {
-        assertEquals(
-            16L,
-            nextTickDelayMs(nextLineTimeMs = 1_000, lyricsNowMs = 5_000, isPaused = false),
-        )
-    }
-
-    @Test
-    fun `delay selalu di dalam rentang aman`() {
-        for (next in longArrayOf(-5_000, 0, 17, 250, 1_000, 999_999)) {
-            for (now in longArrayOf(0, 500, 10_000)) {
-                val d = nextTickDelayMs(next, now, isPaused = false)
-                assertTrue("next=$next now=$now d=$d", d in 16L..250L)
-            }
+        for (next in longArrayOf(-5_000, 1_000, 5_000, 5_015)) {
+            assertEquals(
+                "next=$next",
+                MIN_TICK_MS,
+                nextTickDelayMs(nextLineTimeMs = next, lyricsNowMs = 5_000, isPaused = false),
+            )
         }
     }
 }

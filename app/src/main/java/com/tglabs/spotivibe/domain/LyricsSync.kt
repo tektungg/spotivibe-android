@@ -68,33 +68,29 @@ fun lyricsProgressMs(rawProgressMs: Long, offsetMs: Int): Long =
 fun seekTargetMs(lineTimeMs: Long, offsetMs: Int): Long =
     (lineTimeMs - offsetMs).coerceAtLeast(0L)
 
+/** Tidur terpendek ticker, supaya batas yang sudah lewat tidak jadi busy loop. */
+const val MIN_TICK_MS = 16L
+
 /**
- * Berapa lama boleh tidur sebelum baris aktif berikutnya mulai.
+ * Berapa lama boleh tidur sebelum tampilan berikutnya berubah, atau null kalau
+ * hanya kejadian dari luar yang bisa mengubahnya: lagu sedang pause, atau tidak
+ * ada lagi baris setelah ini.
  *
- * Ticker sebelumnya bangun pada interval tetap (500 ms di controller, 200 ms
- * di UI). Interval tetap salah di dua arah sekaligus: terlalu jarang saat lagu
- * jalan sehingga baris telat menyala sampai setengah detik, dan terlalu sering
- * saat pause atau saat lagu tidak punya lirik sehingga membangunkan CPU tanpa
- * hasil.
+ * Tidurnya tepat sampai batas, tanpa batas atas. Seek, ganti offset, dan lirik
+ * baru membangunkan ticker lewat [LyricsSyncEngine.awaitInput], jadi tidak ada
+ * yang perlu diperiksa berkala.
  *
- * Fungsi ini menghitung jarak tepat ke batas baris berikutnya lalu memotongnya
- * ke [minMs]..[maxMs]. Batas atas menjaga responsif terhadap seek dan
- * perubahan baseline; batas bawah menjaga supaya tidak jadi busy loop.
- *
- * @param nextLineTimeMs waktu mulai baris berikutnya, atau null kalau sudah di
- *   baris terakhir.
- * @param lyricsNowMs posisi lirik saat ini (sudah termasuk offset).
+ * @param nextLineTimeMs waktu tampilan berikutnya berubah, atau null kalau sudah
+ *   di baris terakhir.
+ * @param lyricsNowMs posisi lirik saat ini (sudah termasuk offset), BELUM
+ *   dijepit ke nol: dengan offset negatif di awal lagu, posisi yang dijepit
+ *   membuat tidurnya terlalu pendek.
  */
 fun nextTickDelayMs(
     nextLineTimeMs: Long?,
     lyricsNowMs: Long,
     isPaused: Boolean,
-    minMs: Long = 16L,
-    maxMs: Long = 250L,
-): Long {
-    // Saat pause, posisi tidak bergerak sendiri. Tetap bangun sesekali supaya
-    // perubahan dari luar (seek, ganti offset) tidak menunggu lama.
-    if (isPaused) return maxMs
-    if (nextLineTimeMs == null) return maxMs
-    return (nextLineTimeMs - lyricsNowMs).coerceIn(minMs, maxMs)
+): Long? {
+    if (isPaused || nextLineTimeMs == null) return null
+    return (nextLineTimeMs - lyricsNowMs).coerceAtLeast(MIN_TICK_MS)
 }
