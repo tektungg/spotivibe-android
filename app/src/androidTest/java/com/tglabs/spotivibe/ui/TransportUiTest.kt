@@ -6,7 +6,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.tglabs.spotivibe.ui.component.SeekActions
 import com.tglabs.spotivibe.ui.component.Transport
+import com.tglabs.spotivibe.ui.component.TransportActions
+import com.tglabs.spotivibe.ui.component.TransportState
 import com.tglabs.spotivibe.ui.theme.SpotivibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,14 +44,13 @@ class TransportUiTest {
         compose.setContent {
             SpotivibeTheme {
                 Transport(
-                    progressMs = progressMs,
-                    durationMs = durationMs,
-                    isPaused = isPaused,
-                    onDrag = {},
-                    onSeek = {},
-                    onTogglePlayPause = { togglePlay++ },
-                    onNext = { next++ },
-                    onPrevious = { previous++ },
+                    state = TransportState({ progressMs }, durationMs, isPaused),
+                    seek = SeekActions(onDrag = {}, onSeek = {}),
+                    actions = TransportActions(
+                        onTogglePlayPause = { togglePlay++ },
+                        onNext = { next++ },
+                        onPrevious = { previous++ },
+                    ),
                     compact = compact,
                 )
             }

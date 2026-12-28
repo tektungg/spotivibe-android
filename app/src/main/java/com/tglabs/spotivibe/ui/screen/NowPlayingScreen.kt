@@ -16,12 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,7 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tglabs.spotivibe.domain.UiState
-import com.tglabs.spotivibe.domain.lyricsProgressMs
 import com.tglabs.spotivibe.domain.seekTargetMs
 import com.tglabs.spotivibe.ui.component.AmbientBg
 import com.tglabs.spotivibe.ui.component.CoverActions
@@ -41,9 +36,13 @@ import com.tglabs.spotivibe.ui.component.LyricsContent
 import com.tglabs.spotivibe.ui.component.LyricsList
 import com.tglabs.spotivibe.ui.component.lyricsOptions
 import com.tglabs.spotivibe.ui.component.NPHeader
+import com.tglabs.spotivibe.ui.component.SeekActions
 import com.tglabs.spotivibe.ui.component.SelectionActionBar
 import com.tglabs.spotivibe.ui.component.SelectionHeader
 import com.tglabs.spotivibe.ui.component.Transport
+import com.tglabs.spotivibe.ui.component.TransportActions
+import com.tglabs.spotivibe.ui.component.TransportState
+import com.tglabs.spotivibe.ui.component.rememberPlaybackPosition
 import com.tglabs.spotivibe.ui.theme.AccentDefault
 import com.tglabs.spotivibe.ui.theme.LocalSvColors
 import com.tglabs.spotivibe.ui.theme.SvSpace
@@ -51,8 +50,6 @@ import com.tglabs.spotivibe.ui.theme.SvType
 import com.tglabs.spotivibe.ui.theme.SpotivibeTheme
 import com.tglabs.spotivibe.ui.theme.AccentLock
 import com.tglabs.spotivibe.util.LyricShareCard
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 /**
  * NowPlayingScreen — orchestrator. Layout per orientation:
@@ -93,40 +90,23 @@ fun NowPlayingScreen(
     val track = state.track
     val context = LocalContext.current
 
-    // ── Progress extrapolation (per fix di NowPlaying.extrapolatedProgressMs) ──
-    val displayProgressMs by produceState(
-        initialValue = track.extrapolatedProgressMs(),
-        track,
-    ) {
-        value = track.extrapolatedProgressMs()
-        if (!track.isPaused) {
-            while (isActive) {
-                delay(200)
-                value = track.extrapolatedProgressMs()
-            }
-        }
-    }
-    var draggingValue by remember(track.id) { mutableLongStateOf(-1L) }
-    // rawProgressMs = posisi playback sebenarnya, untuk slider transport.
-    // effectiveProgressMs = posisi setelah koreksi offset, untuk highlight
-    // per-kata. Baris aktif TIDAK dihitung di sini lagi; datang dari
-    // state.currentLineIndex supaya sama persis dengan notification + overlay.
-    val rawProgressMs = if (draggingValue >= 0L) draggingValue else displayProgressMs
-    val effectiveProgressMs = lyricsProgressMs(rawProgressMs, state.syncOffsets.totalMs)
+    // rawMs = posisi playback sebenarnya, untuk slider transport.
+    // lyricsMs = posisi setelah koreksi offset, untuk highlight per-kata. Baris
+    // aktif TIDAK dihitung di sini lagi; datang dari state.currentLineIndex
+    // supaya sama persis dengan notification + overlay. Keduanya diteruskan
+    // sebagai lambda dan tidak dibaca di sini: tick 200 ms yang dibaca di badan
+    // layar meng-compose ulang seluruh layar.
+    val position = rememberPlaybackPosition(track, state.syncOffsets.totalMs)
+    val lyricsContent = LyricsContent(state.lyricsState, state.currentLineIndex, position.lyricsMs, state.romaji)
 
     // ── Karaoke fullscreen state ──
     var karaokeMode by remember { mutableStateOf(false) }
     if (karaokeMode) {
         KaraokeView(
-            lyricsState = state.lyricsState,
-            activeIndex = state.currentLineIndex,
-            progressMs = effectiveProgressMs,
-            accent = state.accentColor ?: sv.accent,
-            romaji = state.romaji,
+            content = lyricsContent,
+            track = KaraokeTrackInfo(artist = track.artist, durationMs = track.durationMs),
             fontSize = state.lyricsFontSize,
             onExit = { karaokeMode = false },
-            durationMs = track.durationMs,
-            artist = track.artist,
         )
         return
     }
@@ -268,7 +248,7 @@ fun NowPlayingScreen(
             // Lyrics list (mask via padding handles edge fade)
             Box(modifier = Modifier.weight(1f, fill = true).fillMaxWidth()) {
                 LyricsList(
-                    content = LyricsContent(state.lyricsState, state.currentLineIndex, effectiveProgressMs, state.romaji),
+                    content = lyricsContent,
                     options = state.lyricsOptions(
                         fontSize = state.lyricsFontSize,
                         lineSpacing = (state.lineSpacing + 14).coerceAtLeast(10), // base 7 → ~21dp gap target
@@ -290,18 +270,15 @@ fun NowPlayingScreen(
                     // Tombol mengikuti izin player itu sendiri (PlaybackState.actions),
                     // bukan status akun: tidak ada lagi banner Premium.
                     Transport(
-                        progressMs = rawProgressMs,
-                        durationMs = track.durationMs,
-                        isPaused = track.isPaused,
-                        controls = state.controls,
-                        onDrag = { draggingValue = it },
-                        onSeek = { positionMs ->
-                            draggingValue = -1L
-                            onSeek(positionMs)
-                        },
-                        onTogglePlayPause = onTogglePlayPause,
-                        onNext = onNext,
-                        onPrevious = onPrevious,
+                        state = TransportState(position.rawMs, track.durationMs, track.isPaused, state.controls),
+                        seek = SeekActions(
+                            onDrag = position::dragTo,
+                            onSeek = { positionMs ->
+                                position.stopDragging()
+                                onSeek(positionMs)
+                            },
+                        ),
+                        actions = TransportActions(onTogglePlayPause, onNext, onPrevious),
                     )
                 }
             }

@@ -3,20 +3,23 @@ package com.tglabs.spotivibe.ui.component
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
@@ -42,17 +45,19 @@ private const val DOT_GAP_RATIO = 0.8f
  * Tiga titik untuk jeda instrumental.
  *
  * [elapsedMs] null berarti titik diam: baris jeda yang sedang tidak aktif, atau
- * jedanya terlalu pendek untuk dianimasikan.
+ * jedanya terlalu pendek untuk dianimasikan. Titik diam tidak membaca posisi
+ * sama sekali.
  */
 @Composable
 fun InterludeDots(
-    elapsedMs: Long?,
+    elapsedMs: (() -> Long)?,
     gapMs: Long?,
     color: Color,
     dotSize: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val frame = if (elapsedMs != null && gapMs != null) interludeFrame(elapsedMs, gapMs) else InterludeFrame.Idle
+    val frame = if (elapsedMs != null && gapMs != null) interludeFrame(elapsedMs(), gapMs) else InterludeFrame.Idle
+    // Dibaca di fase gambar, begitu juga nyala tiap titik.
     val scale by animateFloatAsState(
         targetValue = frame.scale,
         animationSpec = tween(SMOOTHING_MS, easing = LinearEasing),
@@ -76,12 +81,14 @@ private fun Dot(level: Float, color: Color, size: Dp) {
         animationSpec = tween(SMOOTHING_MS, easing = LinearEasing),
         label = "interludeDot",
     )
-    val alpha = DOT_DIM_ALPHA + (1f - DOT_DIM_ALPHA) * smooth
-    Box(
+    Spacer(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(color.copy(alpha = color.alpha * alpha)),
+            .drawBehind {
+                val alpha = DOT_DIM_ALPHA + (1f - DOT_DIM_ALPHA) * smooth
+                drawRect(color.copy(alpha = color.alpha * alpha))
+            },
     )
 }
 
@@ -101,17 +108,20 @@ fun IntroSpacer(
     heightDp: Float,
     introGapMs: Long?,
     /** Posisi lirik selama intro masih berjalan; null menyembunyikan titik. */
-    elapsedMs: Long?,
+    elapsedMs: (() -> Long)?,
     color: Color,
     fontSp: Float,
 ) {
+    val isIntroRunning by remember(introGapMs, elapsedMs) {
+        derivedStateOf { elapsedMs != null && introGapMs != null && elapsedMs() < introGapMs }
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(heightDp.dp),
         contentAlignment = Alignment.BottomStart,
     ) {
-        if (elapsedMs != null && introGapMs != null && elapsedMs < introGapMs) {
+        if (isIntroRunning) {
             InterludeDots(
                 elapsedMs = elapsedMs,
                 gapMs = introGapMs,

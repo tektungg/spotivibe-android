@@ -51,7 +51,7 @@ class LyricsListUiTest {
         compose.setContent {
             SpotivibeTheme {
                 LyricsList(
-                    content = LyricsContent(state, activeIndex, progressMs = 0L),
+                    content = LyricsContent(state, activeIndex, progressMs = { 0L }),
                     interaction = LineInteraction(onSeekToLine = onSeekToLine),
                 )
             }

@@ -24,11 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,16 +49,18 @@ import com.tglabs.spotivibe.ui.component.LyricsContent
 import com.tglabs.spotivibe.ui.component.LyricsList
 import com.tglabs.spotivibe.ui.component.lyricsOptions
 import com.tglabs.spotivibe.ui.component.MonoEyebrow
+import com.tglabs.spotivibe.ui.component.SeekActions
 import com.tglabs.spotivibe.ui.component.SelectionActionBar
 import com.tglabs.spotivibe.ui.component.Transport
+import com.tglabs.spotivibe.ui.component.TransportActions
+import com.tglabs.spotivibe.ui.component.TransportState
+import com.tglabs.spotivibe.ui.component.rememberPlaybackPosition
 import com.tglabs.spotivibe.ui.component.HeaderMenuActions
 import com.tglabs.spotivibe.ui.theme.LocalSvColors
 import com.tglabs.spotivibe.ui.theme.SvIcons
 import com.tglabs.spotivibe.ui.theme.SvRadius
 import com.tglabs.spotivibe.ui.theme.SvSpace
 import com.tglabs.spotivibe.ui.theme.SvType
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 /**
  * Tablet landscape NowPlaying — split layout.
@@ -100,22 +99,9 @@ fun NowPlayingTabletScreen(
     val sv = LocalSvColors.current
     val track = state.track
 
-    val displayProgressMs by produceState(initialValue = track.extrapolatedProgressMs(), track) {
-        value = track.extrapolatedProgressMs()
-        if (!track.isPaused) {
-            while (isActive) {
-                delay(200)
-                value = track.extrapolatedProgressMs()
-            }
-        }
-    }
-    var draggingValue by remember(track.id) { mutableLongStateOf(-1L) }
-    val rawProgressMs = if (draggingValue >= 0L) draggingValue else displayProgressMs
-    // Sama dengan portrait: raw untuk slider, effective untuk highlight
+    // Sama dengan portrait: rawMs untuk slider, lyricsMs untuk highlight
     // per-kata. Baris aktif datang dari state.currentLineIndex.
-    val effectiveProgressMs = com.tglabs.spotivibe.domain.lyricsProgressMs(
-        rawProgressMs, state.syncOffsets.totalMs,
-    )
+    val position = rememberPlaybackPosition(track, state.syncOffsets.totalMs)
 
     // Selection state (sama dengan portrait)
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -262,18 +248,15 @@ fun NowPlayingTabletScreen(
                         // seeker.
                         Transport(
                             compact = m.compactTransport,
-                            progressMs = rawProgressMs,
-                            durationMs = track.durationMs,
-                            isPaused = track.isPaused,
-                            controls = state.controls,
-                            onDrag = { draggingValue = it },
-                            onSeek = { ms ->
-                                draggingValue = -1L
-                                onSeek(ms)
-                            },
-                            onTogglePlayPause = onTogglePlayPause,
-                            onNext = onNext,
-                            onPrevious = onPrevious,
+                            state = TransportState(position.rawMs, track.durationMs, track.isPaused, state.controls),
+                            seek = SeekActions(
+                                onDrag = position::dragTo,
+                                onSeek = { ms ->
+                                    position.stopDragging()
+                                    onSeek(ms)
+                                },
+                            ),
+                            actions = TransportActions(onTogglePlayPause, onNext, onPrevious),
                         )
                     }
                 }
@@ -347,7 +330,7 @@ fun NowPlayingTabletScreen(
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     LyricsList(
-                        content = LyricsContent(state.lyricsState, state.currentLineIndex, effectiveProgressMs, state.romaji),
+                        content = LyricsContent(state.lyricsState, state.currentLineIndex, position.lyricsMs, state.romaji),
                         options = state.lyricsOptions(
                             fontSize = (state.lyricsFontSize + 8).coerceAtMost(56),
                             lineSpacing = (state.lineSpacing + 18).coerceAtLeast(12),

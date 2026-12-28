@@ -20,17 +20,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tglabs.spotivibe.domain.SyncedLine
-import com.tglabs.spotivibe.domain.SyncedWord
 import com.tglabs.spotivibe.domain.isInterlude
 import com.tglabs.spotivibe.ui.theme.LocalSvColors
 import com.tglabs.spotivibe.ui.theme.SvColors
@@ -244,7 +239,11 @@ private fun LyricLineBody(model: LyricLineModel, textStyle: TextStyle, paint: Li
         // Penanda jeda: titik-titik, bukan "♪" yang diam. Hanya baris aktif
         // yang beranimasi; sisanya titik redup.
         line.isInterlude -> InterludeDots(
-            elapsedMs = if (model.state == LyricLineState.Active) clock.progressMs - line.timeMs else null,
+            elapsedMs = if (model.state == LyricLineState.Active) {
+                { clock.progressMs() - line.timeMs }
+            } else {
+                null
+            },
             gapMs = model.interludeGapMs,
             color = paint.tint,
             dotSize = interludeDotSize(textStyle.fontSize.value),
@@ -339,34 +338,6 @@ private fun ActiveWords(
     if (effects) {
         KaraokeText(words, clock, colors, style)
     } else {
-        WordHighlightText(words.words, clock.progressMs, colors.sung, colors.pending, style)
+        WordHighlightText(words.words, clock.progressMs, colors, style)
     }
-}
-
-/**
- * Per-word karaoke render. Words dengan `timeMs <= progressMs` di-render
- * dengan activeColor + Medium, sisanya pendingColor + Normal.
- */
-@Composable
-private fun WordHighlightText(
-    words: List<SyncedWord>,
-    progressMs: Long,
-    activeColor: Color,
-    pendingColor: Color,
-    style: TextStyle,
-) {
-    val annotated = buildAnnotatedString {
-        words.forEach { word ->
-            val sung = word.timeMs <= progressMs
-            withStyle(
-                SpanStyle(
-                    color = if (sung) activeColor else pendingColor,
-                    fontWeight = if (sung) FontWeight.Medium else FontWeight.Normal,
-                )
-            ) {
-                append(word.text)
-            }
-        }
-    }
-    Text(text = annotated, style = style)
 }

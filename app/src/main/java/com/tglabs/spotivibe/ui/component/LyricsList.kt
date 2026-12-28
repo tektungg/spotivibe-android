@@ -25,7 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -82,9 +82,10 @@ data class LyricsContent(
     val activeIndex: Int,
     /**
      * Posisi lirik (sudah termasuk offset), hanya untuk highlight per-kata dan
-     * titik jeda. Bukan untuk menentukan baris aktif.
+     * titik jeda. Bukan untuk menentukan baris aktif. Lambda yang stabil: tick
+     * posisi hanya sampai ke yang membacanya, bukan ke semua baris.
      */
-    val progressMs: Long,
+    val progressMs: () -> Long,
     /** Key = [SyncedLine.id]. Bukan timeMs: timestamp bisa kembar. */
     val romaji: Map<Int, String?> = emptyMap(),
 )
@@ -190,17 +191,17 @@ private data class SyncedContent(
  */
 private fun Modifier.edgeFade(fraction: Float): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        drawRect(
-            brush = Brush.verticalGradient(
-                0f to Color.Transparent,
-                fraction to Color.Black,
-                1f - fraction to Color.Black,
-                1f to Color.Transparent,
-            ),
-            blendMode = BlendMode.DstIn,
+    .drawWithCache {
+        val fade = Brush.verticalGradient(
+            0f to Color.Transparent,
+            fraction to Color.Black,
+            1f - fraction to Color.Black,
+            1f to Color.Transparent,
         )
+        onDrawWithContent {
+            drawContent()
+            drawRect(brush = fade, blendMode = BlendMode.DstIn)
+        }
     }
 
 /** Tinggi chrome di atas dan di bawah daftar lirik, dp. */
@@ -273,7 +274,7 @@ private fun SyncedView(
 }
 
 @Composable
-private fun IntroItem(lines: List<SyncedLine>, leadingDp: Float, activeIndex: Int, progressMs: Long, fontSize: Int) {
+private fun IntroItem(lines: List<SyncedLine>, leadingDp: Float, activeIndex: Int, progressMs: () -> Long, fontSize: Int) {
     IntroSpacer(
         heightDp = leadingDp,
         introGapMs = introGapMs(lines),
