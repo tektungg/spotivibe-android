@@ -37,8 +37,8 @@ android {
     /**
      * Dua varian, dibedakan HANYA oleh dukungan Jepang.
      *
-     * Kamus IPADIC milik kuromoji mengisi 12,71 dari 15,75 MB APK, yaitu 81%
-     * ukurannya untuk satu bahasa. Kanji tidak bisa diromanisasi tanpa kamus
+     * Kamus IPADIC milik kuromoji mengisi sekitar 8 dari 10,3 MB APK, bahkan
+     * setelah dimampatkan dengan xz. Kanji tidak bisa diromanisasi tanpa kamus
      * morfologis, jadi tidak ada versi ringan dari kemampuan itu: pilihannya
      * memuat kamusnya atau tidak mendukung Jepang.
      *
@@ -102,6 +102,8 @@ android {
     // milik AndroidX untuk puluhan bahasa ikut masuk resources.arsc.
     androidResources {
         localeFilters += setOf("en", "in")
+        // Kamus Jepang sudah termampatkan; deflate hanya menambah kerja saat dibaca.
+        noCompress += "xz"
     }
 
     // android.util.Log punya implementasi stub di JVM yang melempar exception.
@@ -144,6 +146,22 @@ android {
     }
 }
 
+// Kamus kuromoji masuk APK sebagai .xz, bukan sebagai isi jar aslinya. Test JVM
+// membaca berkas .xz yang sama karena bentuknya Java resource, bukan asset.
+val ipadicJar = configurations.create("ipadicJar") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val compressIpadic = tasks.register<CompressIpadicTask>("compressIpadic") {
+    dictionaryJar.from(ipadicJar)
+}
+androidComponents {
+    onVariants(selector().withFlavor("romanization" to "full")) { variant ->
+        variant.sources.resources?.addGeneratedSourceDirectory(compressIpadic, CompressIpadicTask::outputDir)
+        variant.packaging.resources.excludes.add("com/atilika/**/*.bin")
+    }
+}
+
 // Hanya di rilis: Layout Inspector dan debugger coroutine di Android Studio
 // membaca berkas ini dari APK debug.
 androidComponents {
@@ -183,8 +201,11 @@ dependencies {
 
     // Romanization — JA (kuromoji), ZH (pinyin4j), KO (manual port di RomanizationService)
     // kuromoji HANYA di varian full. Ini satu-satunya baris yang membuat APK
-    // lite turun dari 15,75 MB jadi sekitar 3 MB.
+    // lite jadi sekitar 2,2 MB, bukan 10,3 MB. xz ikut di sini karena hanya
+    // dipakai untuk membuka kamusnya.
     "fullImplementation"(libs.kuromoji.ipadic)
+    "ipadicJar"(libs.kuromoji.ipadic)
+    "fullImplementation"(libs.xz)
     // pinyin4j ada di KEDUA varian: cuma 0,21 MB, tidak layak dibuang.
     implementation(libs.pinyin4j)
 

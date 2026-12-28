@@ -8,6 +8,7 @@ import com.tglabs.spotivibe.domain.detectDocumentScript
 import com.tglabs.spotivibe.domain.detectScript
 import com.tglabs.spotivibe.domain.latinPunctuation
 import com.tglabs.spotivibe.domain.shownRomanization
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -24,8 +25,9 @@ import net.sourceforge.pinyin4j.format.HanyuPinyinVCharType
  * Romanization), ZH (Hanyu Pinyin dengan tone mark).
  *
  * Semua heavy engine (kuromoji tokenizer, pinyin formatter, kana table)
- * di-lazy init — bayar cost hanya kalau benar-benar dipanggil. Kuromoji init
- * paling mahal (~1-2s pertama kali, load IPADIC ~10MB dari JAR).
+ * di-lazy init — bayar cost hanya kalau benar-benar dipanggil. Kuromoji paling
+ * mahal: kamusnya 33 MB di heap, jadi dilepas lagi setelah lama menganggur dan
+ * dimuat ulang saat ada baris Jepang yang belum ada di cache.
  *
  * Thread-safe untuk dipanggil concurrent dari multiple coroutine — semua
  * heavy work otomatis di-shift ke [Dispatchers.IO]. Lazy init via Kotlin
@@ -140,7 +142,7 @@ class RomanizationService {
      * tengah lagu yang selebihnya romaji.
      *
      * Aman dipanggil dari main thread — internal sudah `withContext(IO)`.
-     * Init kuromoji pertama kali bisa ~1-2 detik.
+     * Baris Jepang pertama menunggu kamusnya dimuat, bisa 1 detik lebih.
      */
     suspend fun romanize(text: String, script: Script): String? = withContext(Dispatchers.IO) {
         if (text.isBlank()) return@withContext null
@@ -157,6 +159,9 @@ class RomanizationService {
                 Script.ZH -> romanizeChinese(text).takeIf { it.isNotBlank() }
                 Script.LATIN -> null
             }?.let { shownRomanization(it, text) }
+        } catch (e: CancellationException) {
+            // Lagu diganti selagi kamus dimuat. Bukan kegagalan.
+            throw e
         } catch (t: Throwable) {
             Log.w(TAG, "romanize() failed (${text.length} chars): ${t.message}", t)
             null
@@ -215,7 +220,7 @@ class RomanizationService {
     // ---- Japanese ----------------------------------------------------------------
 
     /** Null kalau varian ini tidak mendukung Jepang, beda dari kosong ("bisa, tapi tidak ada hasilnya"). */
-    private fun romanizeJapanese(text: String): String? =
+    private suspend fun romanizeJapanese(text: String): String? =
         japanese?.let { transcribeJapanese(it.tokenize(text)) }
 
     // ---- Korean ------------------------------------------------------------------

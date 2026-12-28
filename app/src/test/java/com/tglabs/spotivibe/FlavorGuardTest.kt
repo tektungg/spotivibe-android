@@ -62,7 +62,7 @@ class FlavorGuardTest {
                 .map { (i, baris) -> "${berkas.name}:${i + 1}  ${baris.trim()}" }
         }
         assertTrue(
-            "kuromoji cuma boleh disebut di src/full/. Kamusnya 12,71 MB dan " +
+            "kuromoji cuma boleh disebut di src/full/. Kamusnya sekitar 8 MB dan " +
                 "referensi di main membuat varian lite gagal compile:\n" +
                 pelanggar.joinToString("\n"),
             pelanggar.isEmpty(),

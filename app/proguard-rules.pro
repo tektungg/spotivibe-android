@@ -4,13 +4,8 @@
 # Keep source file + line numbers untuk crash stacktrace readable
 -keepattributes SourceFile,LineNumberTable
 
-# ── Kuromoji ─────────────────────────────────────────────────────
-# Kuromoji pakai reflection untuk load dict dari embedded resources.
--keep class com.atilika.kuromoji.** { *; }
--keep class com.atilika.** { *; }
--dontwarn com.atilika.**
-# Dict resources jangan di-process
--keep class com.atilika.kuromoji.ipadic.compile.** { *; }
+# Kuromoji dan xz sengaja tanpa aturan. Kamusnya dibuka lewat path resource
+# tetap di XzResources, bukan lewat nama kelas, dan tidak ada refleksi lain.
 
 # ── OkHttp ───────────────────────────────────────────────────────
 -dontwarn okhttp3.**

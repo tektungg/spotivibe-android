@@ -5,8 +5,8 @@ package com.tglabs.spotivibe.data
  *
  * ## Kenapa harus di belakang antarmuka
  *
- * Kamus IPADIC milik kuromoji mengisi **12,71 dari 15,75 MB** APK, yaitu 81%
- * ukurannya untuk satu bahasa. Varian `lite` membuangnya, dan itu hanya bisa
+ * Kamus IPADIC milik kuromoji mengisi sekitar **8 dari 10,3 MB** APK untuk
+ * satu bahasa. Varian `lite` membuangnya, dan itu hanya bisa
  * dilakukan kalau tidak ada satu pun kode di `main` yang menyebut
  * `com.atilika.kuromoji`. Satu import saja sudah cukup membuat varian tanpa
  * dependensinya gagal compile.
@@ -36,5 +36,6 @@ interface JapaneseTokenizer {
         val attached: Boolean = false,
     )
 
-    fun tokenize(text: String): List<Token>
+    /** Pemanggilan pertama, dan yang pertama setelah lama menganggur, menunggu kamusnya dimuat. */
+    suspend fun tokenize(text: String): List<Token>
 }
