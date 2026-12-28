@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Spotivibe"
 include(":app")
+include(":baselineprofile")

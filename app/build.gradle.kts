@@ -3,6 +3,7 @@ import java.io.FileInputStream
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
@@ -170,6 +171,15 @@ androidComponents {
     }
 }
 
+// Profil di-commit sebagai sumber dan dipakai kedua varian. Build biasa hanya
+// membacanya, tidak pernah merekam ulang: runner CI tidak punya device.
+// Cara merekam ulang ada di BaselineProfileGenerator.
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+    mergeIntoMain = true
+}
+
 dependencies {
     // Compose UI
     implementation(platform(libs.androidx.compose.bom))
@@ -215,6 +225,9 @@ dependencies {
     // MediaStyle notification — lock screen + pull-down dengan synced lyric line
     implementation(libs.androidx.media)
 
+    // Baseline Profile
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
 
     // Tests
     testImplementation(libs.junit)

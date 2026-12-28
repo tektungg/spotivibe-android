@@ -20,6 +20,9 @@ pinyin4j = "2.5.1"
 datastore = "1.1.1"
 androidxMedia = "1.7.0"
 coroutinesTest = "1.10.2"
+# Profil AOT: modul :baselineprofile yang merekam, profileinstaller yang memasang
+benchmark = "1.5.0"
+profileinstaller = "1.4.1"
 # Spotify SDK distributed via AAR (see app/libs/) — not from Maven repo
 
 [libraries]
@@ -64,6 +67,11 @@ androidx-datastore-preferences = { group = "androidx.datastore", name = "datasto
 # MediaStyle notification + MediaSessionCompat untuk lock screen integration
 androidx-media = { group = "androidx.media", name = "media", version.ref = "androidxMedia" }
 
+# Memasang Baseline Profile saat app dibuka pertama kali. Wajib untuk APK dari
+# GitHub Releases: tidak ada Play Store yang mengirim profilnya.
+androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
+androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmark" }
+
 # Custom Tabs — layar consent Authorization Code + PKCE. Jalur native SDK
 # tidak bisa dipakai karena membuang param code_challenge.
 
@@ -72,5 +80,7 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-test = { id = "com.android.test", version.ref = "agp" }
+androidx-baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
