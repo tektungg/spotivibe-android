@@ -9,8 +9,6 @@ import com.tglabs.spotivibe.domain.isSelectionOutdated
 import android.content.Context
 import android.util.Log
 import com.squareup.moshi.JsonClass
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.tglabs.spotivibe.domain.BackgroundVocal
 import com.tglabs.spotivibe.domain.CacheFileInfo
 import com.tglabs.spotivibe.domain.LyricsResult
@@ -78,10 +76,7 @@ class LyricsCache internal constructor(
         if (!dir.exists()) dir.mkdirs()
     }
 
-    private val moshi: Moshi = Moshi.Builder()
-        .add(KotlinJsonAdapterFactory())
-        .build()
-    private val adapter = moshi.adapter(CachedEntry::class.java)
+    private val adapter = AppJson.moshi.adapter(CachedEntry::class.java)
 
     /** Mulai dari 0 supaya penulisan PERTAMA sesi ini langsung memicu sapuan. */
     private val writesSinceSweep = AtomicInteger(0)
@@ -213,7 +208,7 @@ class LyricsCache internal constructor(
     private fun fileFor(trackId: String): File = File(dir, cacheFileName(trackId))
 
     /** [endMs] default null supaya berkas dari versi sebelum TTML tetap terbaca. */
-    @JsonClass(generateAdapter = false)
+    @JsonClass(generateAdapter = true)
     internal data class SyncedWordDto(
         val timeMs: Long,
         val text: String,
@@ -222,7 +217,7 @@ class LyricsCache internal constructor(
         fun toWord(): SyncedWord = SyncedWord(timeMs, text, endMs)
     }
 
-    @JsonClass(generateAdapter = false)
+    @JsonClass(generateAdapter = true)
     internal data class BackgroundDto(
         val text: String,
         val words: List<SyncedWordDto>? = null,
@@ -236,7 +231,7 @@ class LyricsCache internal constructor(
      * dihitung ulang saat load lewat [insertInterludeMarkers], yang sekaligus
      * memberi penanda jeda pada entri dari versi lama.
      */
-    @JsonClass(generateAdapter = false)
+    @JsonClass(generateAdapter = true)
     internal data class SyncedLineDto(
         val timeMs: Long,
         val text: String,
@@ -259,7 +254,7 @@ class LyricsCache internal constructor(
         )
     }
 
-    @JsonClass(generateAdapter = false)
+    @JsonClass(generateAdapter = true)
     internal data class CachedEntry(
         val synced: List<SyncedLineDto>?,
         val plain: String?,

@@ -1,8 +1,6 @@
 package com.tglabs.spotivibe.data
 
 import android.util.Log
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.tglabs.spotivibe.data.provider.LrclibProvider
 import com.tglabs.spotivibe.data.provider.LyricsProvider
 import com.tglabs.spotivibe.data.provider.TrackQuery
@@ -49,8 +47,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
 
 /**
  * Orchestrator untuk fetch lyrics dengan 3-layer caching:
@@ -91,7 +87,7 @@ class LyricsRepository(
      * monitor tetap sah dan perilakunya sama persis dengan sebelum mode offline.
      */
     private val network: NetworkStatusSource = NetworkStatusSource.AlwaysOnline,
-    /** Seam untuk test. Null = bangun klien Retrofit LRCLIB sungguhan. */
+    /** Seam untuk test. Null = klien LRCLIB sungguhan. */
     lrclibApi: LrclibApi? = null,
     /**
      * Sumber komunitas yang ikut berlomba dengan LRCLIB. Default kosong supaya
@@ -125,16 +121,7 @@ class LyricsRepository(
         synchronized(memCache) { memCache[key] = value }
     }
 
-    private val moshi: Moshi = Moshi.Builder()
-        .add(KotlinJsonAdapterFactory())
-        .build()
-
-    private val api: LrclibApi = lrclibApi ?: Retrofit.Builder()
-        .baseUrl(BASE_URL)
-        .client(HttpClients.lyrics)
-        .addConverterFactory(MoshiConverterFactory.create(moshi))
-        .build()
-        .create(LrclibApi::class.java)
+    private val api: LrclibApi = lrclibApi ?: HttpLrclibApi(HttpClients.lyrics)
 
     private val lrclib = LrclibProvider(api)
 
@@ -308,11 +295,11 @@ class LyricsRepository(
             try {
                 val resp = api.search(trackName = title, artistName = artist)
                 if (!resp.isSuccessful) {
-                    Log.w(TAG, "/search untuk pencarian manual gagal: ${resp.code()}")
-                    return@withContext LyricsSearchState.Failed("http_${resp.code()}")
+                    Log.w(TAG, "/search untuk pencarian manual gagal: ${resp.code}")
+                    return@withContext LyricsSearchState.Failed("http_${resp.code}")
                 }
                 val hasil = toSearchResults(
-                    dtos = resp.body().orEmpty().map { it.toSearchEntry() },
+                    dtos = resp.body.orEmpty().map { it.toSearchEntry() },
                     // trackId lagu yang sedang diputar; hasil pencarian akan
                     // dipasang ke track ITU, bukan ke track milik entry LRCLIB.
                     trackId = "",
@@ -447,7 +434,6 @@ class LyricsRepository(
 
     companion object {
         private const val TAG = "LyricsRepository"
-        private const val BASE_URL = "https://lrclib.net"
 
         /**
          * Tiga detik: cukup untuk satu request lambat ke sumber komunitas,

@@ -5,10 +5,8 @@ import com.tglabs.spotivibe.domain.LyricsResult
 import com.tglabs.spotivibe.domain.LyricsState
 import com.tglabs.spotivibe.domain.ProbeSource
 import kotlinx.coroutines.test.runTest
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import retrofit2.Response
 
 /**
  * Pemilihan lirik end-to-end lewat [LyricsRepository]: respons LRCLIB palsu
@@ -31,11 +29,11 @@ class LyricsSelectionRepositoryTest {
             artistName: String,
             albumName: String,
             duration: Int,
-        ): Response<LrclibDto> =
-            if (get == null) Response.error(404, "".toResponseBody(null)) else Response.success(get)
+        ): LrclibResponse<LrclibDto> =
+            if (get == null) LrclibResponse.failure(404) else LrclibResponse.success(get)
 
-        override suspend fun search(trackName: String, artistName: String): Response<List<LrclibDto>> =
-            Response.success(search)
+        override suspend fun search(trackName: String, artistName: String): LrclibResponse<List<LrclibDto>> =
+            LrclibResponse.success(search)
     }
 
     private class NoDisk : LyricsDiskCache {

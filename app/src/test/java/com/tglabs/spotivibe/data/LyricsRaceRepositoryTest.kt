@@ -16,11 +16,9 @@ import com.tglabs.spotivibe.domain.SyncedWord
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import retrofit2.Response
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -51,10 +49,10 @@ class LyricsRaceRepositoryTest {
             artistName: String,
             albumName: String,
             duration: Int,
-        ): Response<LrclibDto> = Response.error(if (failing) 503 else 404, "".toResponseBody(null))
+        ): LrclibResponse<LrclibDto> = LrclibResponse.failure(if (failing) 503 else 404)
 
-        override suspend fun search(trackName: String, artistName: String): Response<List<LrclibDto>> =
-            if (failing) Response.error(503, "".toResponseBody(null)) else Response.success(search)
+        override suspend fun search(trackName: String, artistName: String): LrclibResponse<List<LrclibDto>> =
+            if (failing) LrclibResponse.failure(503) else LrclibResponse.success(search)
     }
 
     /** Sumber palsu yang menjawab [answer] setelah [delayMs], atau menggantung selamanya. */

@@ -4,6 +4,7 @@ import java.io.FileInputStream
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 // Read release signing config dari keystore.properties (gitignored).
@@ -78,8 +79,8 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
             // R8 minify + resource shrinking — strip unused code, obfuscate names.
-            // Keep rules untuk kuromoji, pinyin4j, Moshi, Retrofit
-            // sudah di proguard-rules.pro.
+            // Keep rules khusus app ada di proguard-rules.pro; sisanya dibawa
+            // tiap pustaka sendiri.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -97,6 +98,12 @@ android {
         buildConfig = true
     }
 
+    // String app cuma ada dalam bahasa Inggris. Tanpa filter ini terjemahan
+    // milik AndroidX untuk puluhan bahasa ikut masuk resources.arsc.
+    androidResources {
+        localeFilters += setOf("en", "in")
+    }
+
     // android.util.Log punya implementasi stub di JVM yang melempar exception.
     // Gate test kita murni logika (parsing lirik, pemilihan sumber, sync)
     // tapi kelas yang diuji ikut menulis log, jadi stub-nya
@@ -108,6 +115,13 @@ android {
     // Resolve duplicate META-INF files dari multiple JARs (kuromoji-ipadic +
     // kuromoji-core sama-sama include CONTRIBUTORS.md, dll). Files ini hanya
     // metadata docs, tidak dibutuhkan saat runtime.
+    //
+    // Sisanya berkas yang tidak pernah dibuka app ini:
+    // - kotlin_builtins dan kotlin_module hanya dibaca kotlin-reflect.
+    // - publicsuffix hanya dibaca OkHttp saat menyimpan cookie; tidak ada CookieJar.
+    // - pinyin_mapping dan pinyin_gwoyeu_mapping hanya untuk romanisasi selain
+    //   Hanyu Pinyin (Wade-Giles, Yale, dst). toHanyuPinyinStringArray memakai
+    //   dua berkas .txt di folder yang sama, dan keduanya tetap ikut.
     packaging {
         resources {
             excludes += setOf(
@@ -119,8 +133,22 @@ android {
                 "META-INF/AL2.0",
                 "META-INF/LGPL2.1",
                 "META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/**/LICENSE.txt",
+                "META-INF/*.kotlin_module",
+                "kotlin/**.kotlin_builtins",
+                "okhttp3/internal/publicsuffix/*",
+                "pinyindb/pinyin_mapping.xml",
+                "pinyindb/pinyin_gwoyeu_mapping.xml",
             )
         }
+    }
+}
+
+// Hanya di rilis: Layout Inspector dan debugger coroutine di Android Studio
+// membaca berkas ini dari APK debug.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.resources.excludes.addAll("META-INF/*.version", "DebugProbesKt.bin")
     }
 }
 
@@ -147,13 +175,11 @@ dependencies {
     // Palette API — extract dominant color from album art bitmap
     implementation(libs.androidx.palette.ktx)
 
-    // Networking — LRCLIB API
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.converter.moshi)
+    // Networking — semua sumber lirik. Adapter JSON dibuat saat compile lewat
+    // KSP, bukan refleksi: kotlin-reflect sendiri mengisi hampir seperlima dex.
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
     implementation(libs.moshi)
-    implementation(libs.moshi.kotlin)
+    ksp(libs.moshi.kotlin.codegen)
 
     // Romanization — JA (kuromoji), ZH (pinyin4j), KO (manual port di RomanizationService)
     // kuromoji HANYA di varian full. Ini satu-satunya baris yang membuat APK

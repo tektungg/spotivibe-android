@@ -8,13 +8,11 @@ import com.tglabs.spotivibe.domain.LyricsState
 import com.tglabs.spotivibe.domain.SyncedLine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import retrofit2.Response
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -56,26 +54,26 @@ class LyricsOfflineTest {
             artistName: String,
             albumName: String,
             duration: Int,
-        ): Response<LrclibDto> {
+        ): LrclibResponse<LrclibDto> {
             hitungan.incrementAndGet()
             saatDipanggil()
             return when (mode) {
                 Mode.Gagal -> throw IOException("Unable to resolve host lrclib.net")
-                Mode.TidakAda -> Response.error(404, "".toResponseBody(null))
-                Mode.Ada -> Response.success(LrclibDto(trackName = "judul", artistName = "artis", plainLyrics = teks))
+                Mode.TidakAda -> LrclibResponse.failure(404)
+                Mode.Ada -> LrclibResponse.success(LrclibDto(trackName = "judul", artistName = "artis", plainLyrics = teks))
             }
         }
 
         override suspend fun search(
             trackName: String,
             artistName: String,
-        ): Response<List<LrclibDto>> {
+        ): LrclibResponse<List<LrclibDto>> {
             hitungan.incrementAndGet()
             saatDipanggil()
             return when (mode) {
                 Mode.Gagal -> throw IOException("Unable to resolve host lrclib.net")
-                Mode.TidakAda -> Response.success(emptyList())
-                Mode.Ada -> Response.success(listOf(LrclibDto(trackName = "judul", artistName = "artis", plainLyrics = teks)))
+                Mode.TidakAda -> LrclibResponse.success(emptyList())
+                Mode.Ada -> LrclibResponse.success(listOf(LrclibDto(trackName = "judul", artistName = "artis", plainLyrics = teks)))
             }
         }
     }

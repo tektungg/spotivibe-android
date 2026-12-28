@@ -10,7 +10,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -24,21 +23,24 @@ internal data class Fetched(val code: Int, val body: String, val retryAfterHeade
  *
  * Lewat `enqueue`, bukan `execute`, supaya pembatalan coroutine ikut
  * membatalkan request: sumber yang kalah perlombaan berhenti memakai jaringan
- * saat itu juga, bukan menunggu timeout-nya sendiri.
+ * saat itu juga, bukan menunggu timeout-nya sendiri. Body dibaca di dalam
+ * callback dengan alasan yang sama: kalau dibaca setelah coroutine dilanjutkan,
+ * pembatalan di tengah body yang lambat tidak lagi sampai ke [Call].
  */
 internal suspend fun OkHttpClient.fetch(url: HttpUrl): Fetched {
     val call = newCall(Request.Builder().url(url).get().build())
-    val response = call.await()
-    return response.use { r -> Fetched(r.code, r.body?.string().orEmpty(), r.header("Retry-After")) }
+    return suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { runCatching { call.cancel() } }
+        call.enqueue(object : Callback {
+            override fun onResponse(call: Call, response: Response) =
+                cont.resumeWith(runCatching { response.use { it.toFetched() } })
+
+            override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+        })
+    }
 }
 
-private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
-    cont.invokeOnCancellation { runCatching { cancel() } }
-    enqueue(object : Callback {
-        override fun onResponse(call: Call, response: Response) = cont.resume(response) { _, r, _ -> r.close() }
-        override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
-    })
-}
+private fun Response.toFetched() = Fetched(code, body?.string().orEmpty(), header("Retry-After"))
 
 /**
  * Status yang tidak sukses jadi probe. 404 adalah jawaban "tidak ada" yang
@@ -61,5 +63,5 @@ internal suspend fun probeCatching(label: String, block: suspend () -> ProviderP
         ProviderProbe.Failed("$label: ${t.javaClass.simpleName} ${t.message.orEmpty()}".trim())
     }
 
-private val HTTP_OK_RANGE = 200..299
+internal val HTTP_OK_RANGE = 200..299
 internal const val HTTP_NOT_FOUND = 404

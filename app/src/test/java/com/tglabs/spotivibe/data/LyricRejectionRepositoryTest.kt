@@ -10,12 +10,10 @@ import com.tglabs.spotivibe.domain.ProviderProbe
 import com.tglabs.spotivibe.domain.SyncedLine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import retrofit2.Response
 
 /** "Wrong lyrics?" dari penyimpanan sampai lookup. Semua lirik buatan. */
 class LyricRejectionRepositoryTest {
@@ -48,11 +46,11 @@ class LyricRejectionRepositoryTest {
     // ── Lookup ───────────────────────────────────────────────────
 
     private class KosongApi : LrclibApi {
-        override suspend fun get(trackName: String, artistName: String, albumName: String, duration: Int): Response<LrclibDto> =
-            Response.error(404, "".toResponseBody(null))
+        override suspend fun get(trackName: String, artistName: String, albumName: String, duration: Int): LrclibResponse<LrclibDto> =
+            LrclibResponse.failure(404)
 
-        override suspend fun search(trackName: String, artistName: String): Response<List<LrclibDto>> =
-            Response.success(emptyList())
+        override suspend fun search(trackName: String, artistName: String): LrclibResponse<List<LrclibDto>> =
+            LrclibResponse.success(emptyList())
     }
 
     private fun lirik(teks: String, id: String) =

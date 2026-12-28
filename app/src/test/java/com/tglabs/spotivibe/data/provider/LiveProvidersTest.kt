@@ -1,7 +1,7 @@
 package com.tglabs.spotivibe.data.provider
 
 import com.tglabs.spotivibe.data.HttpClients
-import com.tglabs.spotivibe.data.LrclibApi
+import com.tglabs.spotivibe.data.HttpLrclibApi
 import com.tglabs.spotivibe.domain.LyricScript
 import com.tglabs.spotivibe.domain.ProviderProbe
 import com.tglabs.spotivibe.domain.TimingTier
@@ -12,8 +12,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
-import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
 
 /**
  * Lane periodik: memanggil API sumber komunitas SUNGGUHAN.
@@ -63,14 +61,7 @@ class LiveProvidersTest {
 
     // ── Versi bahasa LRCLIB ──────────────────────────────────────
 
-    private val lrclib = LrclibProvider(
-        Retrofit.Builder()
-            .baseUrl("https://lrclib.net")
-            .client(HttpClients.lyrics)
-            .addConverterFactory(MoshiConverterFactory.create(ProviderJson.moshi))
-            .build()
-            .create(LrclibApi::class.java),
-    )
+    private val lrclib = LrclibProvider(HttpLrclibApi(HttpClients.lyrics))
 
     private fun lrclibScript(title: String, artist: String, album: String, durationMs: Long): LyricScript? {
         val probe = runBlocking { lrclib.lookup(TrackQuery("media:eval", title, artist, album, durationMs)) }

@@ -3,8 +3,6 @@ package com.tglabs.spotivibe.data
 import android.content.Context
 import android.util.Log
 import com.squareup.moshi.JsonClass
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.tglabs.spotivibe.domain.LyricRejectionSource
 import com.tglabs.spotivibe.domain.LyricRejections
 import com.tglabs.spotivibe.domain.RejectedSong
@@ -25,8 +23,7 @@ class LyricRejectionRepository(private val file: File) : LyricRejectionSource {
 
     constructor(context: Context) : this(File(context.filesDir, FILE_NAME))
 
-    private val adapter = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
-        .adapter(StoredRejections::class.java)
+    private val adapter = AppJson.moshi.adapter(StoredRejections::class.java)
 
     private var loaded: LyricRejections? = null
 
@@ -68,12 +65,12 @@ class LyricRejectionRepository(private val file: File) : LyricRejectionSource {
         }.onFailure { Log.w(TAG, "Gagal menyimpan penolakan lirik: ${it.message}") }
     }
 
-    @JsonClass(generateAdapter = false)
+    @JsonClass(generateAdapter = true)
     internal data class StoredRejections(val songs: List<StoredSong>) {
         fun toDomain() = LyricRejections(songs.map { RejectedSong(it.trackId, it.ids) })
     }
 
-    @JsonClass(generateAdapter = false)
+    @JsonClass(generateAdapter = true)
     internal data class StoredSong(val trackId: String, val ids: List<String>)
 
     private companion object {

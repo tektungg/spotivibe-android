@@ -63,15 +63,15 @@ class LrclibProvider(
             albumName = query.album,
             duration = query.durationWholeSec,
         )
-        if (!resp.isSuccessful) return@lrclibCatching probeFromHttpFailure(resp.code())
-        listOfNotNull(resp.body()).asProbe(query.trackId, ProbeSource.Get)
+        if (!resp.isSuccessful) return@lrclibCatching probeFromHttpFailure(resp.code)
+        listOfNotNull(resp.body).asProbe(query.trackId, ProbeSource.Get)
     }
 
     /** Hit `/api/search`. Array kosong adalah jawaban sungguhan "tidak ada". */
     private suspend fun probeSearch(query: TrackQuery): LrclibProbe = lrclibCatching("search") {
         val resp = api.search(trackName = query.title, artistName = query.artist)
-        if (!resp.isSuccessful) return@lrclibCatching probeFromHttpFailure(resp.code())
-        resp.body().orEmpty().asProbe(query.trackId, ProbeSource.Search)
+        if (!resp.isSuccessful) return@lrclibCatching probeFromHttpFailure(resp.code)
+        resp.body.orEmpty().asProbe(query.trackId, ProbeSource.Search)
     }
 
     private companion object {

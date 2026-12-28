@@ -2,13 +2,13 @@ package com.tglabs.spotivibe.data.provider
 
 import com.tglabs.spotivibe.data.LrclibApi
 import com.tglabs.spotivibe.data.LrclibDto
+import com.tglabs.spotivibe.data.LrclibResponse
 import com.tglabs.spotivibe.domain.ProviderProbe
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import retrofit2.Response
 
 /** Berapa lama `/search` ditunggu, dengan waktu virtual. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -24,11 +24,11 @@ class LrclibProviderTest {
 
     private class SlowSearch(val get: LrclibDto, val search: LrclibDto, val searchMs: Long) : LrclibApi {
         override suspend fun get(trackName: String, artistName: String, albumName: String, duration: Int) =
-            Response.success(get)
+            LrclibResponse.success(get)
 
-        override suspend fun search(trackName: String, artistName: String): Response<List<LrclibDto>> {
+        override suspend fun search(trackName: String, artistName: String): LrclibResponse<List<LrclibDto>> {
             delay(searchMs)
-            return Response.success(listOf(search))
+            return LrclibResponse.success(listOf(search))
         }
     }
 

@@ -3,8 +3,6 @@ package com.tglabs.spotivibe.data
 import android.content.Context
 import android.util.Log
 import com.squareup.moshi.JsonClass
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.tglabs.spotivibe.domain.LyricsOverride
 import com.tglabs.spotivibe.domain.cacheFileName
 import com.tglabs.spotivibe.domain.LyricsOverrideStore
@@ -42,10 +40,7 @@ class FileLyricsOverrideStore(private val dir: File) : LyricsOverrideStore {
         if (!dir.exists()) dir.mkdirs()
     }
 
-    private val moshi: Moshi = Moshi.Builder()
-        .add(KotlinJsonAdapterFactory())
-        .build()
-    private val adapter = moshi.adapter(StoredOverride::class.java)
+    private val adapter = AppJson.moshi.adapter(StoredOverride::class.java)
 
     override suspend fun loadAll(): List<LyricsOverride> = withContext(Dispatchers.IO) {
         val files = dir.listFiles()?.filter { it.isFile } ?: return@withContext emptyList()
@@ -79,7 +74,7 @@ class FileLyricsOverrideStore(private val dir: File) : LyricsOverrideStore {
     // trackId ikut disimpan di dalam isi, tidak cuma jadi nama file, supaya
     // pemulihan tidak bergantung pada sanitasi nama file yang bisa berubah.
 
-    @JsonClass(generateAdapter = false)
+    @JsonClass(generateAdapter = true)
     internal data class StoredOverride(
         val trackId: String,
         val lrclibId: Long,

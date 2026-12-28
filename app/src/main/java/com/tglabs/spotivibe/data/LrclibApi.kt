@@ -1,20 +1,17 @@
 package com.tglabs.spotivibe.data
 
-import retrofit2.Response
-import retrofit2.http.GET
-import retrofit2.http.Query
+import com.tglabs.spotivibe.data.provider.HTTP_OK_RANGE
 
 /**
- * Retrofit interface untuk LRCLIB public API.
- *
- * Base URL: https://lrclib.net
+ * LRCLIB public API. Implementasi sungguhannya [HttpLrclibApi].
  *
  * Dokumentasi: https://lrclib.net/docs
  *
  * Catatan:
- * - `/api/get` mengembalikan 404 (dengan body) saat track tidak ketemu — kita
- *   bungkus dengan [Response] supaya bisa cek `isSuccessful` tanpa exception.
+ * - `/api/get` mengembalikan 404 saat track tidak ketemu. Itu jawaban, bukan
+ *   kesalahan, jadi status HTTP dibawa di [LrclibResponse] dan tidak dilempar.
  * - `/api/search` selalu return 200 dengan array (bisa kosong).
+ * - Jaringan putus dan body yang bukan JSON sah dilempar sebagai exception.
  */
 interface LrclibApi {
 
@@ -24,22 +21,30 @@ interface LrclibApi {
      * @param duration durasi lagu dalam detik (integer). LRCLIB pakai field ini
      *   untuk verifikasi match — kalau beda > beberapa detik bisa 404.
      */
-    @GET("/api/get")
     suspend fun get(
-        @Query("track_name") trackName: String,
-        @Query("artist_name") artistName: String,
-        @Query("album_name") albumName: String,
-        @Query("duration") duration: Int,
-    ): Response<LrclibDto>
+        trackName: String,
+        artistName: String,
+        albumName: String,
+        duration: Int,
+    ): LrclibResponse<LrclibDto>
 
     /**
      * Fuzzy search berdasarkan title + artist saja. Fallback kalau `/get` 404.
      * Return array — caller pilih item pertama yang punya syncedLyrics
      * (atau item pertama saja kalau tidak ada yang synced).
      */
-    @GET("/api/search")
-    suspend fun search(
-        @Query("track_name") trackName: String,
-        @Query("artist_name") artistName: String,
-    ): Response<List<LrclibDto>>
+    suspend fun search(trackName: String, artistName: String): LrclibResponse<List<LrclibDto>>
+}
+
+/** Status HTTP plus isi yang sudah di-parse. [body] selalu null kalau tidak [isSuccessful]. */
+class LrclibResponse<out T> private constructor(val code: Int, val body: T?) {
+
+    val isSuccessful: Boolean get() = code in HTTP_OK_RANGE
+
+    companion object {
+        /** [body] null berarti server menjawab `null` harfiah. */
+        fun <T> success(body: T?): LrclibResponse<T> = LrclibResponse(HTTP_OK_RANGE.first, body)
+
+        fun failure(code: Int): LrclibResponse<Nothing> = LrclibResponse(code, null)
+    }
 }

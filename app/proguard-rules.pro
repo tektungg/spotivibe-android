@@ -12,34 +12,6 @@
 # Dict resources jangan di-process
 -keep class com.atilika.kuromoji.ipadic.compile.** { *; }
 
-# ── Pinyin4j ─────────────────────────────────────────────────────
--keep class net.sourceforge.pinyin4j.** { *; }
--dontwarn net.sourceforge.pinyin4j.**
-
-# ── Aromanize (Korean romanization, included as Kotlin/Java port) ─
--keep class net.fjar.aromanize.** { *; }
--dontwarn net.fjar.aromanize.**
-
-# ── Moshi (reflection-based JSON adapters) ───────────────────────
--keep class com.squareup.moshi.** { *; }
--keep interface com.squareup.moshi.** { *; }
--keep @com.squareup.moshi.JsonClass class * { *; }
--keepclassmembers @com.squareup.moshi.JsonClass class * {
-    <init>(...);
-    <fields>;
-}
-# DTO classes — keep all fields for Moshi reflection
--keep class com.tglabs.spotivibe.data.LrclibDto { *; }
--keep class com.tglabs.spotivibe.data.LrclibDto$** { *; }
--keep class com.tglabs.spotivibe.data.LyricsCache$** { *; }
--dontwarn com.squareup.moshi.**
-
-# ── Retrofit ─────────────────────────────────────────────────────
--keep class retrofit2.** { *; }
--keep interface retrofit2.** { *; }
--dontwarn retrofit2.**
--keepattributes Signature, Exceptions, *Annotation*, InnerClasses, EnclosingMethod
-
 # ── OkHttp ───────────────────────────────────────────────────────
 -dontwarn okhttp3.**
 -dontwarn okio.**
@@ -48,13 +20,14 @@
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 
-# ── Compose (mostly handled by AGP default rules, but keep stability) ──
--keepclassmembers class * extends androidx.lifecycle.ViewModel {
-    <init>(...);
-}
-
-# ── Application domain models (used by Compose with @Immutable) ──
--keep class com.tglabs.spotivibe.domain.** { *; }
+# ── Nama kelas yang dibaca user ──────────────────────────────────
+# Laporan debug mencatat `state::class.simpleName` dari LyricsState. Kelasnya
+# tetap boleh dibuang kalau tidak dipakai; hanya namanya yang dipertahankan.
+-keepnames class com.tglabs.spotivibe.domain.LyricsState
+-keepnames class * implements com.tglabs.spotivibe.domain.LyricsState
+# Alasan gagal sumber lirik memuat nama exception (HttpFetch.probeCatching), dan
+# describeFailure menggolongkannya dari kata di nama itu.
+-keepnames class okhttp3.** extends java.lang.Throwable
 
 # ── R8 strict checks ─────────────────────────────────────────────
 -dontwarn org.slf4j.**
