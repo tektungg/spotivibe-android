@@ -57,6 +57,8 @@ data class SyncedLine(
      */
     val oppositeAligned: Boolean = false,
     val background: BackgroundVocal? = null,
+    /** Romanisasi dari sumbernya (`x-roman` di TTML). Menang atas romanisasi lokal. */
+    val romanization: String? = null,
 )
 
 /** Hasil fetch lyrics dari LRCLIB */
@@ -164,6 +166,11 @@ fun hasRomanizableText(
     lines: List<String>,
     supported: Set<Script> = ROMANIZABLE_ALL,
 ): Boolean = lines.any { detectScript(it) in supported }
+
+/** Sama, tapi baris yang membawa romanisasi dari sumbernya selalu dihitung. */
+fun canRomanize(lines: List<SyncedLine>, supported: Set<Script>): Boolean =
+    hasRomanizableText(lines.map { it.text }, supported) ||
+        lines.any { shownRomanization(it.romanization, it.text) != null }
 
 /** Tag metadata LRC yang bukan lirik: `[ar:...]`, `[ti:...]`, dan kawan-kawan. */
 private val METADATA_TAG = Regex(

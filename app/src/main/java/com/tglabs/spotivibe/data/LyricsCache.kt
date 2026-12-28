@@ -245,6 +245,7 @@ class LyricsCache internal constructor(
         val endMs: Long? = null,
         val oppositeAligned: Boolean = false,
         val background: BackgroundDto? = null,
+        val romanization: String? = null,
     ) {
         fun toLine(): SyncedLine = SyncedLine(
             id = 0,
@@ -254,6 +255,7 @@ class LyricsCache internal constructor(
             endMs = endMs,
             oppositeAligned = oppositeAligned,
             background = background?.let { bg -> BackgroundVocal(bg.text, bg.words.orEmpty().map { it.toWord() }) },
+            romanization = romanization,
         )
     }
 
@@ -308,6 +310,7 @@ internal fun SyncedLine.toDto() = LyricsCache.SyncedLineDto(
     words = words.takeIf { it.isNotEmpty() }?.map { it.toDto() },
     endMs = endMs,
     oppositeAligned = oppositeAligned,
+    romanization = romanization,
     background = background?.let { bg ->
         LyricsCache.BackgroundDto(bg.text, bg.words.takeIf { it.isNotEmpty() }?.map { it.toDto() })
     },

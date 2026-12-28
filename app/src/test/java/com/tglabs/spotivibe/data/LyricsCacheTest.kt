@@ -56,6 +56,7 @@ class LyricsCacheTest {
             endMs = 2_000,
             oppositeAligned = true,
             background = BackgroundVocal("(Oh)", listOf(SyncedWord(1_500, "(Oh)", 1_900))),
+            romanization = "se-kon",
         )
         val c = cache()
         c.put(LyricsResult(trackId = "spotify:track:t", synced = listOf(baris), plain = null))

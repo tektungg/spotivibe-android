@@ -1,9 +1,13 @@
 package com.tglabs.spotivibe.data
 
 import android.util.Log
+import com.tglabs.spotivibe.domain.RomanLine
 import com.tglabs.spotivibe.domain.Script
+import com.tglabs.spotivibe.domain.SyncedLine
 import com.tglabs.spotivibe.domain.detectDocumentScript
 import com.tglabs.spotivibe.domain.detectScript
+import com.tglabs.spotivibe.domain.latinPunctuation
+import com.tglabs.spotivibe.domain.shownRomanization
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -28,9 +32,8 @@ import net.sourceforge.pinyin4j.format.HanyuPinyinVCharType
  * `by lazy` default-nya synchronized.
  *
  * Limitations:
- * - JA: tidak handle particle pronunciation special case (は→wa, を→o, へ→e).
- *   Untuk lirik biasanya OK karena reading dari kuromoji sudah kasih katakana
- *   yang benar (mis. は di particle context bisa tetap "ha" — diterima).
+ * - JA: bacaan dari kamus, jadi kanji yang sengaja dibaca lain oleh penyanyi
+ *   tetap keluar dengan bacaan umumnya. Romanisasi bawaan TTML menutup ini.
  * - KO: simplified Revised Romanization tanpa liaison rules antar-syllable
  *   (mis. 한국어 → "hangugeo" yang benar vs "hangukeo" yang kita produce).
  *   Tetap readable untuk K-pop lyrics.
@@ -153,7 +156,7 @@ class RomanizationService {
                 Script.KO -> romanizeKorean(text).takeIf { it.isNotBlank() }
                 Script.ZH -> romanizeChinese(text).takeIf { it.isNotBlank() }
                 Script.LATIN -> null
-            }
+            }?.let { shownRomanization(it, text) }
         } catch (t: Throwable) {
             Log.w(TAG, "romanize() failed (${text.length} chars): ${t.message}", t)
             null
@@ -198,115 +201,22 @@ class RomanizationService {
         texts.map { perTeks[it] }
     }
 
+    /**
+     * Romanisasi satu lagu, per [SyncedLine.id]. Romanisasi bawaan sumber menang
+     * atas hasil lokal: penulisnya mendengar lagunya, kamus tidak.
+     */
+    suspend fun romanizeSong(lines: List<SyncedLine>): Map<Int, String?> {
+        val local = romanizeLines(lines.map { it.text })
+        return lines.mapIndexed { i, line ->
+            line.id to (shownRomanization(line.romanization, line.text) ?: local[i])
+        }.toMap()
+    }
+
     // ---- Japanese ----------------------------------------------------------------
 
-    /**
-     * Ambil bacaan katakana per token, ubah katakana → hiragana → Hepburn,
-     * lalu gabung dengan spasi.
-     *
-     * Mengembalikan null kalau varian ini tidak mendukung Jepang, dan itu beda
-     * dari string kosong: null berarti "tidak bisa", kosong berarti "bisa, tapi
-     * tidak ada hasilnya".
-     */
-    private fun romanizeJapanese(text: String): String? {
-        val mesin = japanese ?: return null
-        val tokens = mesin.tokenize(text)
-        val sb = StringBuilder()
-        for (tok in tokens) {
-            // readingKatakana sudah dinormalkan di implementasi: null berarti
-            // token tidak dikenal, misalnya tanda baca atau huruf Latin, dan
-            // surface-nya dipakai apa adanya.
-            val piece = tok.readingKatakana
-                ?.let { hepburnFromKana(katakanaToHiragana(it)) }
-                ?: tok.surface
-            if (piece.isBlank()) continue
-            if (sb.isNotEmpty()) sb.append(' ')
-            sb.append(piece)
-        }
-        return sb.toString().trim()
-    }
-
-    /** Katakana (U+30A1..U+30F6) → Hiragana (U+3041..U+3096) via offset -0x60. */
-    private fun katakanaToHiragana(s: String): String {
-        val out = StringBuilder(s.length)
-        for (ch in s) {
-            val code = ch.code
-            // Range katakana yang punya counterpart hiragana
-            if (code in 0x30A1..0x30F6) {
-                out.append((code - 0x60).toChar())
-            } else {
-                out.append(ch)
-            }
-        }
-        return out.toString()
-    }
-
-    /**
-     * Hiragana → Hepburn romaji. Greedy 2-char match dulu (untuk yoon きゃ, しゅ,
-     * dll), lalu fallback ke single char. Sokuon (っ) doubles next consonant.
-     * Chouonpu (ー) extend previous vowel (atau di-skip kalau di awal).
-     */
-    private fun hepburnFromKana(s: String): String {
-        val out = StringBuilder()
-        var i = 0
-        while (i < s.length) {
-            val ch = s[i]
-            // Sokuon っ — double konsonan token berikutnya
-            if (ch == 'っ') {
-                if (i + 1 < s.length) {
-                    val nextRomaji = lookupKanaAt(s, i + 1)
-                    if (nextRomaji != null) {
-                        val (romaji, consumed) = nextRomaji
-                        if (romaji.isNotEmpty() && romaji[0] !in "aiueo") {
-                            // Special: ch → tch (Hepburn convention)
-                            if (romaji.startsWith("ch")) out.append("t")
-                            else out.append(romaji[0])
-                        }
-                        out.append(romaji)
-                        i += 1 + consumed
-                        continue
-                    }
-                }
-                i++
-                continue
-            }
-            // Chouonpu ー — perpanjang vowel sebelumnya
-            if (ch == 'ー') {
-                if (out.isNotEmpty()) {
-                    val last = out.last()
-                    if (last in "aiueo") out.append(last)
-                }
-                i++
-                continue
-            }
-
-            val match = lookupKanaAt(s, i)
-            if (match != null) {
-                out.append(match.first)
-                i += match.second
-            } else {
-                // Bukan hiragana yang dikenal — pass through (mungkin punctuation
-                // atau katakana sisa yang tidak ter-convert)
-                out.append(ch)
-                i++
-            }
-        }
-        return out.toString()
-    }
-
-    /**
-     * Try 2-char match dari position [pos], fallback ke 1-char. Returns
-     * Pair(romaji, charsConsumed) atau null kalau tidak match sama sekali.
-     */
-    private fun lookupKanaAt(s: String, pos: Int): Pair<String, Int>? {
-        if (pos + 1 < s.length) {
-            val two = s.substring(pos, pos + 2)
-            HIRAGANA_TO_ROMAJI[two]?.let { return it to 2 }
-        }
-        val one = s.substring(pos, pos + 1)
-        HIRAGANA_TO_ROMAJI[one]?.let { return it to 1 }
-        return null
-    }
+    /** Null kalau varian ini tidak mendukung Jepang, beda dari kosong ("bisa, tapi tidak ada hasilnya"). */
+    private fun romanizeJapanese(text: String): String? =
+        japanese?.let { transcribeJapanese(it.tokenize(text)) }
 
     // ---- Korean ------------------------------------------------------------------
 
@@ -331,7 +241,7 @@ class RomanizationService {
                 sb.append(ch)
             }
         }
-        return sb.toString().trim()
+        return latinPunctuation(sb.toString()).trim()
     }
 
     // ---- Chinese -----------------------------------------------------------------
@@ -341,26 +251,17 @@ class RomanizationService {
      * jadi kita iterasi manual. Heteronym ambil reading pertama dari array.
      */
     private fun romanizeChinese(text: String): String {
-        val sb = StringBuilder()
+        val line = RomanLine()
         for (ch in text) {
-            if (ch.code in 0x4E00..0x9FFF) {
-                val pinyins: Array<String>? = runCatching {
-                    PinyinHelper.toHanyuPinyinStringArray(ch, pinyinFormat)
-                }.getOrNull()
-                val py = pinyins?.firstOrNull()
-                if (py != null) {
-                    if (sb.isNotEmpty() && sb.last() != ' ') sb.append(' ')
-                    sb.append(py)
-                    sb.append(' ')
-                } else {
-                    sb.append(ch)
-                }
-            } else {
-                sb.append(ch)
-            }
+            val pinyin = if (ch.code in 0x4E00..0x9FFF) pinyinOf(ch) else null
+            if (pinyin != null) line.appendWord(pinyin) else line.appendRaw(ch.toString())
         }
-        return sb.toString().replace(Regex("\\s+"), " ").trim()
+        return line.toString()
     }
+
+    private fun pinyinOf(ch: Char): String? =
+        runCatching { PinyinHelper.toHanyuPinyinStringArray(ch, pinyinFormat) }.getOrNull()?.firstOrNull()
+            ?.map { THIRD_TONE_FIX[it] ?: it }?.joinToString("")
 
     companion object {
         private const val TAG = "RomanizationService"
@@ -371,6 +272,9 @@ class RomanizationService {
          * mungkin dipakai lagi.
          */
         private const val CACHE_MAX = 2000
+
+        /** pinyin4j menulis nada ketiga dengan breve; ejaan pinyin memakai caron. */
+        private val THIRD_TONE_FIX = mapOf('ă' to 'ǎ', 'ĕ' to 'ě', 'ĭ' to 'ǐ', 'ŏ' to 'ǒ', 'ŭ' to 'ǔ')
 
         // ---- Korean Revised Romanization tables --------------------------------
 
@@ -387,85 +291,5 @@ class RomanizationService {
             "lm", "lb", "ls", "lt", "lp", "lh", "m", "p", "ps", "s",
             "ss", "ng", "j", "ch", "k", "t", "p", "h"
         )
-
-        // ---- Hiragana → Hepburn romaji table -----------------------------------
-        //
-        // Sumber: standard Hepburn revised. Termasuk gojuon + dakuten + handakuten
-        // + yoon (combined kana). ~110 entries. n+vowel handled via single ん entry.
-        private val HIRAGANA_TO_ROMAJI: Map<String, String> = buildMap {
-            // Vowels
-            put("あ", "a"); put("い", "i"); put("う", "u"); put("え", "e"); put("お", "o")
-
-            // K row
-            put("か", "ka"); put("き", "ki"); put("く", "ku"); put("け", "ke"); put("こ", "ko")
-            // G row (dakuten)
-            put("が", "ga"); put("ぎ", "gi"); put("ぐ", "gu"); put("げ", "ge"); put("ご", "go")
-
-            // S row
-            put("さ", "sa"); put("し", "shi"); put("す", "su"); put("せ", "se"); put("そ", "so")
-            // Z row
-            put("ざ", "za"); put("じ", "ji"); put("ず", "zu"); put("ぜ", "ze"); put("ぞ", "zo")
-
-            // T row
-            put("た", "ta"); put("ち", "chi"); put("つ", "tsu"); put("て", "te"); put("と", "to")
-            // D row
-            put("だ", "da"); put("ぢ", "ji"); put("づ", "zu"); put("で", "de"); put("ど", "do")
-
-            // N row
-            put("な", "na"); put("に", "ni"); put("ぬ", "nu"); put("ね", "ne"); put("の", "no")
-
-            // H row
-            put("は", "ha"); put("ひ", "hi"); put("ふ", "fu"); put("へ", "he"); put("ほ", "ho")
-            // B row (dakuten)
-            put("ば", "ba"); put("び", "bi"); put("ぶ", "bu"); put("べ", "be"); put("ぼ", "bo")
-            // P row (handakuten)
-            put("ぱ", "pa"); put("ぴ", "pi"); put("ぷ", "pu"); put("ぺ", "pe"); put("ぽ", "po")
-
-            // M row
-            put("ま", "ma"); put("み", "mi"); put("む", "mu"); put("め", "me"); put("も", "mo")
-
-            // Y row
-            put("や", "ya"); put("ゆ", "yu"); put("よ", "yo")
-
-            // R row
-            put("ら", "ra"); put("り", "ri"); put("る", "ru"); put("れ", "re"); put("ろ", "ro")
-
-            // W row
-            put("わ", "wa"); put("ゐ", "wi"); put("ゑ", "we"); put("を", "o")
-
-            // N (syllabic)
-            put("ん", "n")
-
-            // Yoon — K/G
-            put("きゃ", "kya"); put("きゅ", "kyu"); put("きょ", "kyo")
-            put("ぎゃ", "gya"); put("ぎゅ", "gyu"); put("ぎょ", "gyo")
-            // Yoon — S/Z (sh / j)
-            put("しゃ", "sha"); put("しゅ", "shu"); put("しょ", "sho"); put("しぇ", "she")
-            put("じゃ", "ja"); put("じゅ", "ju"); put("じょ", "jo"); put("じぇ", "je")
-            // Yoon — T/D (ch)
-            put("ちゃ", "cha"); put("ちゅ", "chu"); put("ちょ", "cho"); put("ちぇ", "che")
-            put("ぢゃ", "ja"); put("ぢゅ", "ju"); put("ぢょ", "jo")
-            // Yoon — N
-            put("にゃ", "nya"); put("にゅ", "nyu"); put("にょ", "nyo")
-            // Yoon — H/B/P
-            put("ひゃ", "hya"); put("ひゅ", "hyu"); put("ひょ", "hyo")
-            put("びゃ", "bya"); put("びゅ", "byu"); put("びょ", "byo")
-            put("ぴゃ", "pya"); put("ぴゅ", "pyu"); put("ぴょ", "pyo")
-            // Yoon — M
-            put("みゃ", "mya"); put("みゅ", "myu"); put("みょ", "myo")
-            // Yoon — R
-            put("りゃ", "rya"); put("りゅ", "ryu"); put("りょ", "ryo")
-
-            // Foreign-sound combos (common in modern lyrics) — katakana-origin
-            // tapi tetap masuk lewat path hiragana setelah conversion.
-            put("ふぁ", "fa"); put("ふぃ", "fi"); put("ふぇ", "fe"); put("ふぉ", "fo")
-            put("うぃ", "wi"); put("うぇ", "we"); put("うぉ", "wo")
-            put("ゔぁ", "va"); put("ゔぃ", "vi"); put("ゔ", "vu"); put("ゔぇ", "ve"); put("ゔぉ", "vo")
-            put("てぃ", "ti"); put("でぃ", "di"); put("とぅ", "tu"); put("どぅ", "du")
-
-            // Small kana standalone (kalau muncul tanpa pair) — fallback
-            put("ぁ", "a"); put("ぃ", "i"); put("ぅ", "u"); put("ぇ", "e"); put("ぉ", "o")
-            put("ゃ", "ya"); put("ゅ", "yu"); put("ょ", "yo")
-        }
     }
 }

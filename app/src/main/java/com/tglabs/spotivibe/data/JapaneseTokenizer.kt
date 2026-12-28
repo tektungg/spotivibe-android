@@ -32,6 +32,8 @@ interface JapaneseTokenizer {
          * kasus itu.
          */
         val readingKatakana: String?,
+        /** Akhiran yang ditulis menyambung dengan kata sebelumnya, misalnya た di 行った. */
+        val attached: Boolean = false,
     )
 
     fun tokenize(text: String): List<Token>

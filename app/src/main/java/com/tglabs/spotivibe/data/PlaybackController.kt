@@ -341,8 +341,7 @@ class PlaybackController(
                 }
                 val lines = lyrics.synced
                 romajiJob = launch {
-                    val results = romanizationService.romanizeLines(lines.map { it.text })
-                    _romaji.value = lines.mapIndexed { idx, line -> line.id to results[idx] }.toMap()
+                    _romaji.value = romanizationService.romanizeSong(lines)
                 }
             }
     }

@@ -133,4 +133,42 @@ class TtmlParserTest {
         assertNull(parseTtmlTime("abc"))
         assertNull(parseTtmlTime("1:2:3:4"))
     }
+
+    // ── Romanisasi bawaan ────────────────────────────────────────
+
+    private fun satuBaris(body: String): SyncedLine = requireNotNull(
+        parseTtml(
+            """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>$body</div></body></tt>""",
+        ),
+    ).lines.single()
+
+    @Test
+    fun `x-roman masuk romanisasi, bukan teks atau kata`() {
+        val line = satuBaris(
+            """<p begin="2" end="4"><span begin="2" end="2.5">Ka</span><span begin="2.5" end="3">ta</span> """ +
+                """<span begin="3" end="3.5">na</span><span ttm:role="x-roman"> ka ta  na </span></p>""",
+        )
+        assertEquals("Kata na", line.text)
+        assertEquals(3, line.words.size)
+        assertEquals("ka ta na", line.romanization)
+    }
+
+    @Test
+    fun `x-roman bertimer per baris terbaca dan terjemahan tetap dibuang`() {
+        val line = satuBaris(
+            """<p begin="1" end="2">mora<span ttm:role="x-translation">arti</span><span ttm:role="x-roman">mo ra</span></p>""",
+        )
+        assertEquals("mora", line.text)
+        assertEquals("mo ra", line.romanization)
+    }
+
+    @Test
+    fun `x-roman milik vokal latar tidak menimpa baris utama`() {
+        val line = satuBaris(
+            """<p begin="5" end="8"><span begin="5" end="5.5">lux</span> <span ttm:role="x-bg">""" +
+                """<span begin="6" end="6.4">(nox)</span><span ttm:role="x-roman">(noks)</span></span></p>""",
+        )
+        assertNull(line.romanization)
+        assertEquals("(nox)", line.background?.text)
+    }
 }

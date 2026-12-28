@@ -13,7 +13,7 @@ import com.tglabs.spotivibe.domain.PlayerControls
 import com.tglabs.spotivibe.domain.SyncOffsets
 import com.tglabs.spotivibe.domain.UiState
 import com.tglabs.spotivibe.data.supportedScripts
-import com.tglabs.spotivibe.domain.hasRomanizableText
+import com.tglabs.spotivibe.domain.canRomanize
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -229,9 +229,7 @@ class SpotivibeViewModel(
                     ?.result?.synced
                 // Script yang didukung VARIAN ini, bukan semua script.
                 // `lite` tanpa kamus Jepang tidak boleh menawarkan tombolnya.
-                val canRoma = synced?.let {
-                    hasRomanizableText(it.map { l -> l.text }, supportedScripts())
-                } ?: false
+                val canRoma = synced?.let { canRomanize(it, supportedScripts()) } ?: false
                 UiState.Playing(
                     track = t,
                     albumBitmap = bitmap,

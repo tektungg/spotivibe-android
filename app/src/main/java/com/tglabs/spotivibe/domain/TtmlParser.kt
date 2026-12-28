@@ -108,6 +108,9 @@ private class SyllableCollector {
     val lead = mutableListOf<SyncedWord>()
     val background = mutableListOf<SyncedWord>()
     val looseText = StringBuilder()
+
+    /** Romanisasi baris UTAMA dari `x-roman`. Milik vokal latar sengaja tidak disimpan. */
+    var romanization: String? = null
 }
 
 private fun parseParagraph(p: Element, agents: AgentRoles): SyncedLine? {
@@ -134,6 +137,7 @@ private fun parseParagraph(p: Element, agents: AgentRoles): SyncedLine? {
         words = lead.trimLastSpace(),
         endMs = end ?: lead.lastOrNull()?.endMs,
         oppositeAligned = agents.isOpposite(p.attrByLocalName("agent")),
+        romanization = collector.romanization,
         background = background?.let { BackgroundVocal(it.joinToString("") { w -> w.text }.trim(), it.trimLastSpace()) },
     )
 }
@@ -141,8 +145,8 @@ private fun parseParagraph(p: Element, agents: AgentRoles): SyncedLine? {
 /**
  * Jalan menelusuri anak [parent]. Span bertimer jadi suku kata di [target];
  * whitespace di antara span adalah batas kata, jadi spasinya ditempel ke suku
- * kata sebelumnya. Span `x-bg` diturunkan ke daftar latar; terjemahan dan
- * romanisasi bawaan dilewati karena app punya romanisasinya sendiri.
+ * kata sebelumnya. Span `x-bg` diturunkan ke daftar latar, `x-roman` milik baris
+ * utama disimpan terpisah, dan terjemahan dilewati.
  */
 private fun collectSyllables(parent: Element, target: MutableList<SyncedWord>, collector: SyllableCollector) {
     for (node in parent.childNodes.asList()) {
@@ -166,6 +170,7 @@ private fun onText(raw: String, target: MutableList<SyncedWord>, collector: Syll
 private fun onSpan(span: Element, target: MutableList<SyncedWord>, collector: SyllableCollector) {
     when (span.attrByLocalName("role")) {
         null -> Unit
+        ROLE_ROMANIZATION -> return onRomanization(span, target, collector)
         ROLE_BACKGROUND -> return collectSyllables(span, collector.background, collector)
         else -> return
     }
@@ -179,6 +184,11 @@ private fun onSpan(span: Element, target: MutableList<SyncedWord>, collector: Sy
     if (text.isEmpty()) return
     val end = span.getAttribute("end").takeIf { it.isNotEmpty() }?.let(::parseTtmlTime)
     target += SyncedWord(timeMs = begin, text = text, endMs = end)
+}
+
+private fun onRomanization(span: Element, target: MutableList<SyncedWord>, collector: SyllableCollector) {
+    if (target === collector.background) return
+    collector.romanization = span.textContent.replace(WHITESPACE_RUN, " ").trim().ifEmpty { null }
 }
 
 private fun markWordBoundary(target: MutableList<SyncedWord>) {
@@ -229,6 +239,7 @@ private fun org.w3c.dom.NodeList.asList(): List<Node> = (0 until length).map { i
 private val DOCTYPE = Regex("<!DOCTYPE", RegexOption.IGNORE_CASE)
 private val WHITESPACE_RUN = Regex("""\s+""")
 private const val ROLE_BACKGROUND = "x-bg"
+private const val ROLE_ROMANIZATION = "x-roman"
 private const val MS_PER_SECOND = 1000.0
 private const val SECONDS_PER_MINUTE = 60.0
 
