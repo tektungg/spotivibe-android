@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,19 @@ import com.tglabs.spotivibe.ui.theme.SvSpace
 import com.tglabs.spotivibe.ui.theme.SvType
 import kotlinx.coroutines.flow.StateFlow
 
+/** Semua yang diamati overlay dari `PlaybackController`. */
+@Stable
+class OverlayFeed(
+    val track: StateFlow<NowPlaying?>,
+    val bitmap: StateFlow<Bitmap?>,
+    val lyrics: StateFlow<LyricsResult?>,
+    val activeIndex: StateFlow<Int>,
+    /** Baris untuk mini bar, lebih dulu dari [activeIndex] selama pratinjau. */
+    val displayIndex: StateFlow<Int>,
+    val romaji: StateFlow<Map<Int, String?>>,
+    val positionMs: () -> Long,
+)
+
 /**
  * Editorial overlay — hairline 1px border, square corners (r2 = 6dp).
  * Drag handle row dengan mono "SPOTIVIBE · NOW" eyebrow.
@@ -56,11 +70,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 @Composable
 fun OverlayContent(
-    trackFlow: StateFlow<NowPlaying?>,
-    bitmapFlow: StateFlow<Bitmap?>,
-    lyricsFlow: StateFlow<LyricsResult?>,
-    currentLineIndexFlow: StateFlow<Int>,
-    romajiFlow: StateFlow<Map<Int, String?>>,
+    feed: OverlayFeed,
     onDrag: (dx: Int, dy: Int) -> Unit,
     onDragEnd: () -> Unit,
     onPlayPause: () -> Unit,
@@ -68,11 +78,11 @@ fun OverlayContent(
     onPrevious: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val track by trackFlow.collectAsState()
-    val bitmap by bitmapFlow.collectAsState()
-    val lyrics by lyricsFlow.collectAsState()
-    val idx by currentLineIndexFlow.collectAsState()
-    val romaji by romajiFlow.collectAsState()
+    val track by feed.track.collectAsState()
+    val bitmap by feed.bitmap.collectAsState()
+    val lyrics by feed.lyrics.collectAsState()
+    val idx by feed.activeIndex.collectAsState()
+    val romaji by feed.romaji.collectAsState()
 
     var expanded by remember { mutableStateOf(false) }
 
@@ -92,12 +102,12 @@ fun OverlayContent(
             onPrevious = onPrevious,
         )
     } else {
+        val shown by feed.displayIndex.collectAsState()
         MiniBar(
             track = track,
             bitmap = bitmap,
-            lyrics = lyrics,
-            idx = idx,
-            romaji = romaji,
+            lyric = miniLyric(track, lyrics, romaji, shown = shown, active = idx),
+            clock = MarqueeClock(feed.positionMs, isPaused = track?.isPaused != false, version = track),
             onDrag = onDrag,
             onDragEnd = onDragEnd,
             onExpand = { expanded = true },
@@ -105,6 +115,23 @@ fun OverlayContent(
             onPlayPause = onPlayPause,
         )
     }
+}
+
+private fun miniLyric(
+    track: NowPlaying?,
+    lyrics: LyricsResult?,
+    romaji: Map<Int, String?>,
+    shown: Int,
+    active: Int,
+): MiniLyric {
+    val lines = lyrics?.synced.orEmpty()
+    return MiniLyric(
+        lines = lines,
+        index = shown,
+        upcoming = shown > active,
+        romaji = lines.getOrNull(shown)?.let { romaji[it.id] }?.takeIf { it.isNotBlank() },
+        fallback = lyrics?.plain?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: track?.title.orEmpty(),
+    )
 }
 
 /**
@@ -145,9 +172,8 @@ private fun PointerInputChange.changedToDown(): Boolean = pressed && !previousPr
 private fun MiniBar(
     track: NowPlaying?,
     bitmap: Bitmap?,
-    lyrics: LyricsResult?,
-    idx: Int,
-    romaji: Map<Int, String?>,
+    lyric: MiniLyric,
+    clock: MarqueeClock,
     onDrag: (Int, Int) -> Unit,
     onDragEnd: () -> Unit,
     onExpand: () -> Unit,
@@ -155,11 +181,6 @@ private fun MiniBar(
     onPlayPause: () -> Unit,
 ) {
     val sv = LocalSvColors.current
-    val activeLine = lyrics?.synced?.getOrNull(idx)
-    val activeText = activeLine?.text
-        ?: lyrics?.plain?.lineSequence()?.firstOrNull { it.isNotBlank() }
-        ?: track?.title.orEmpty()
-    val activeRomaji = activeLine?.let { romaji[it.id] }?.takeIf { it.isNotBlank() }
 
     Box(
         modifier = Modifier
@@ -177,30 +198,9 @@ private fun MiniBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(SvSpace.s3),
         ) {
-            CoverThumb(bitmap = bitmap, size = if (activeRomaji != null) 40 else 32)
+            CoverThumb(bitmap = bitmap, size = if (lyric.romaji != null) 40 else 32)
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = activeText.ifBlank { "♪ Spotivibe" },
-                    style = SvType.LyricPassive.copy(
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = if (activeText.isBlank()) sv.ink4 else sv.ink1,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (activeRomaji != null) {
-                    Text(
-                        text = activeRomaji,
-                        style = SvType.Romanization.copy(fontSize = 11.sp),
-                        color = sv.accentDim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            MiniBarLyric(lyric = lyric, clock = clock, modifier = Modifier.weight(1f))
 
             // Mini play/pause — accent square (consume tap)
             Box(

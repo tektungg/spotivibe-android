@@ -57,15 +57,19 @@ class LyricsSyncEngine(
     /** Baris aktif, atau -1 kalau belum ada lirik atau masih di intro. */
     fun activeIndex(): Int = findActiveLineIndex(lines, lyricsPositionMs())
 
+    /** Baris untuk permukaan satu baris: seperti [activeIndex], tapi baris berikutnya boleh tampil lebih dulu. */
+    fun displayIndex(): Int = displayLineIndex(lines, lyricsPositionMs())
+
     /**
      * Berapa lama boleh tidur sebelum perlu mengevaluasi ulang.
      * [idleMs] dipakai saat tidak ada lirik synced untuk diikuti.
      */
     fun nextDelayMs(idleMs: Long = 500L): Long {
         if (lines.isEmpty()) return idleMs
+        val position = lyricsPositionMs()
         return nextTickDelayMs(
-            nextLineTimeMs = lines.getOrNull(activeIndex() + 1)?.timeMs,
-            lyricsNowMs = lyricsPositionMs(),
+            nextLineTimeMs = nextDisplayChangeMs(lines, position),
+            lyricsNowMs = position,
             isPaused = paused,
         )
     }

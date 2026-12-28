@@ -31,6 +31,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.tglabs.spotivibe.data.PlaybackController
 import com.tglabs.spotivibe.ui.overlay.OverlayContent
+import com.tglabs.spotivibe.ui.overlay.OverlayFeed
 
 /**
  * Manage floating overlay window untuk lirik melayang ala Musixmatch.
@@ -103,6 +104,15 @@ class OverlayManager(
                 setViewTreeLifecycleOwner(owner)
                 setViewTreeViewModelStoreOwner(owner)
                 setViewTreeSavedStateRegistryOwner(owner)
+                val feed = OverlayFeed(
+                    track = controller.track,
+                    bitmap = controller.albumBitmap,
+                    lyrics = controller.lyrics,
+                    activeIndex = controller.currentLineIndex,
+                    displayIndex = controller.displayLineIndex,
+                    romaji = controller.romaji,
+                    positionMs = controller::lyricsPositionMs,
+                )
                 setContent {
                     // Wrap dengan SpotivibeTheme supaya LocalSvColors tersedia
                     // di OverlayContent. Accent diread dari controller flow
@@ -113,11 +123,7 @@ class OverlayManager(
                         accent = accent,
                     ) {
                         OverlayContent(
-                            trackFlow = controller.track,
-                            bitmapFlow = controller.albumBitmap,
-                            lyricsFlow = controller.lyrics,
-                            currentLineIndexFlow = controller.currentLineIndex,
-                            romajiFlow = controller.romaji,
+                            feed = feed,
                             onDrag = { dx, dy -> handleDrag(dx, dy) },
                             onDragEnd = { snapToNearestEdge() },
                             onPlayPause = { handlePlayPause() },

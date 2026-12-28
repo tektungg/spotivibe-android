@@ -110,6 +110,16 @@ class PlaybackController(
     private val _currentLineIndex = MutableStateFlow(-1)
     val currentLineIndex: StateFlow<Int> = _currentLineIndex.asStateFlow()
 
+    /**
+     * Baris untuk permukaan satu baris (overlay mini). Lebih dulu dari
+     * [currentLineIndex] selama pratinjau; teksnya redup sampai keduanya sama.
+     */
+    private val _displayLineIndex = MutableStateFlow(-1)
+    val displayLineIndex: StateFlow<Int> = _displayLineIndex.asStateFlow()
+
+    /** Posisi lirik saat ini, sudah termasuk offset. Panggil dari main thread. */
+    fun lyricsPositionMs(): Long = syncEngine.lyricsPositionMs()
+
     val currentLine: StateFlow<SyncedLine?> = combine(
         lyrics,
         _currentLineIndex,
@@ -199,6 +209,7 @@ class PlaybackController(
                 // berjalan dan sempat menerbitkan index dari lagu yang salah.
                 syncEngine.onLyrics(null)
                 _currentLineIndex.value = -1
+                _displayLineIndex.value = -1
                 fetchedWithDurationMs = null
                 if (trackId.isNullOrBlank()) return@collect
                 awaitDuration(trackId)
@@ -402,6 +413,8 @@ class PlaybackController(
     private fun publishLineIndex() {
         val idx = syncEngine.activeIndex()
         if (shouldPublishLineIndex(idx, _currentLineIndex.value)) _currentLineIndex.value = idx
+        // StateFlow sendiri membuang nilai yang sama.
+        _displayLineIndex.value = syncEngine.displayIndex()
     }
 
     /**
