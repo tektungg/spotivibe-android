@@ -57,7 +57,7 @@ fun toSearchResults(dtos: List<LrclibSearchEntry>, trackId: String): List<Lyrics
     dtos.mapNotNull { dto ->
         if (dto.instrumental) return@mapNotNull null
 
-        val synced = dto.syncedLyrics?.takeIf { it.isNotBlank() }?.let { parseLrc(it) }
+        val synced = dto.syncedLyrics?.takeIf { it.isNotBlank() }?.let { insertInterludeMarkers(parseLrc(it)) }
             ?.takeIf { it.isNotEmpty() }
         val plain = dto.plainLyrics?.takeIf { it.isNotBlank() }
         if (synced == null && plain == null) return@mapNotNull null

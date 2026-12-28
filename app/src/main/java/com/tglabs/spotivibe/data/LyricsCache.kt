@@ -3,6 +3,7 @@ package com.tglabs.spotivibe.data
 import com.tglabs.spotivibe.domain.STALE_RETENTION_MS
 import com.tglabs.spotivibe.domain.cacheFileName
 import com.tglabs.spotivibe.domain.LYRICS_SELECTION_VERSION
+import com.tglabs.spotivibe.domain.insertInterludeMarkers
 import com.tglabs.spotivibe.domain.isCacheExpired
 import com.tglabs.spotivibe.domain.isSelectionOutdated
 import android.content.Context
@@ -16,7 +17,6 @@ import com.tglabs.spotivibe.domain.LyricsResult
 import com.tglabs.spotivibe.domain.SyncedLine
 import com.tglabs.spotivibe.domain.SyncedWord
 import com.tglabs.spotivibe.domain.filesToEvict
-import com.tglabs.spotivibe.domain.withPositionalIds
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -233,7 +233,8 @@ class LyricsCache internal constructor(
      * ini tetap bisa dibaca, bukannya gagal parse lalu dibuang.
      *
      * `id` sengaja TIDAK disimpan: nilainya murni turunan posisi, jadi
-     * dihitung ulang saat load lewat [withPositionalIds].
+     * dihitung ulang saat load lewat [insertInterludeMarkers], yang sekaligus
+     * memberi penanda jeda pada entri dari versi lama.
      */
     @JsonClass(generateAdapter = false)
     internal data class SyncedLineDto(
@@ -274,7 +275,7 @@ class LyricsCache internal constructor(
     ) {
         fun toLyricsResult(trackId: String): LyricsResult = LyricsResult(
             trackId = trackId,
-            synced = synced?.map { it.toLine() }?.withPositionalIds(),
+            synced = synced?.map { it.toLine() }?.let(::insertInterludeMarkers),
             plain = plain,
             answerId = answerId,
         )

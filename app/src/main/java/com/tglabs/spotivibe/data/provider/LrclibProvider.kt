@@ -12,6 +12,7 @@ import com.tglabs.spotivibe.domain.ProviderProbe
 import com.tglabs.spotivibe.domain.combineProbes
 import com.tglabs.spotivibe.domain.isStrongGet
 import com.tglabs.spotivibe.domain.lrclibAnswerId
+import com.tglabs.spotivibe.domain.insertInterludeMarkers
 import com.tglabs.spotivibe.domain.parseLrc
 import com.tglabs.spotivibe.domain.probeFromHttpFailure
 import kotlinx.coroutines.async
@@ -107,7 +108,7 @@ private fun LrclibDto.toCandidate(trackId: String, source: ProbeSource) = Lyrics
 )
 
 internal fun LrclibDto.toLyricsResult(trackId: String): LyricsResult {
-    val synced = syncedLyrics?.takeIf { it.isNotBlank() }?.let { parseLrc(it) }
+    val synced = syncedLyrics?.takeIf { it.isNotBlank() }?.let { insertInterludeMarkers(parseLrc(it)) }
     val plain = plainLyrics?.takeIf { it.isNotBlank() }
     return LyricsResult(
         trackId = trackId,

@@ -90,27 +90,68 @@ fun introGapMs(lines: List<SyncedLine>): Long? {
     return first.timeMs.takeIf { it >= INTERLUDE_MIN_GAP_MS }
 }
 
+/** Rentang baris (awal ke awal berikutnya) di atas ini tidak mungkin dinyanyikan penuh. */
+private const val LONG_SPAN_MS = 8_000L
+
+/** Taksiran lama menyanyikan satu huruf, dipakai hanya untuk baris berentang panjang. */
+private const val SUNG_MS_PER_CHAR = 350L
+private const val SUNG_MIN_MS = 4_000L
+private const val SUNG_MAX_MS = 12_000L
+
+/** Kata terakhir tanpa waktu akhir (enhanced LRC) dianggap selesai paling lama sekian. */
+private const val OPEN_WORD_MAX_MS = 2_000L
+
+/**
+ * Kapan [line] selesai dinyanyikan, paling lambat [nextStartMs].
+ *
+ * Berurutan: kata utama terakhir, lalu waktu akhir baris dari sumber, lalu
+ * taksiran dari panjang teks. Kata didahulukan karena sebagian TTML menulis
+ * `end` baris sampai awal baris berikutnya, jadi jedanya tidak terlihat.
+ * Taksiran hanya untuk rentang di atas [LONG_SPAN_MS]; di bawah itu barisnya
+ * dianggap dinyanyikan sampai baris berikutnya.
+ */
+fun sungEndMs(line: SyncedLine, nextStartMs: Long): Long {
+    val lastWord = line.words.lastOrNull()
+    val end = when {
+        lastWord != null -> lastWord.endMs ?: (lastWord.timeMs + OPEN_WORD_MAX_MS)
+        line.endMs != null -> line.endMs
+        nextStartMs - line.timeMs > LONG_SPAN_MS -> line.timeMs + estimatedSungMs(line.text)
+        else -> nextStartMs
+    }
+    return end.coerceIn(line.timeMs, maxOf(line.timeMs, nextStartMs))
+}
+
+private fun estimatedSungMs(text: String): Long =
+    (text.count { !it.isWhitespace() } * SUNG_MS_PER_CHAR).coerceIn(SUNG_MIN_MS, SUNG_MAX_MS)
+
 /**
  * Sisipkan baris kosong di setiap jeda >= [INTERLUDE_MIN_GAP_MS] antara AKHIR
- * satu baris dan awal baris berikutnya.
+ * satu baris ([sungEndMs]) dan awal baris berikutnya.
  *
- * LRC menandai jeda dengan baris kosong, tapi TTML dan JSON per kata tidak:
- * mereka punya waktu akhir tiap baris, jadi jedanya tersirat. Mengubahnya jadi
- * baris kosong membuat satu jalur tampilan ([interludeGapMs]) berlaku untuk
- * semua sumber, termasuk notification yang tidak tahu apa-apa soal waktu akhir.
+ * LRC kadang menandai jeda dengan baris kosong, kadang tidak; TTML dan JSON per
+ * kata tidak pernah. Mengubah jeda jadi baris kosong membuat satu jalur
+ * tampilan ([interludeGapMs]) berlaku untuk semua sumber, termasuk notification
+ * yang tidak tahu apa-apa soal waktu akhir.
  *
- * Baris tanpa [SyncedLine.endMs] tidak menyisipkan apa-apa: jedanya tidak
- * diketahui. Id ditetapkan ulang sesuai posisi.
+ * Penanda bawaan sumber yang datang terlambat (baris selesai jauh sebelum baris
+ * kosongnya) dilebur dengan penanda sisipan, jadi tidak pernah ada dua jeda
+ * berurutan. Id ditetapkan ulang sesuai posisi. Idempoten, jadi aman dipanggil
+ * lagi saat memuat lirik dari cache.
  */
 fun insertInterludeMarkers(lines: List<SyncedLine>): List<SyncedLine> {
-    if (lines.size < 2) return lines.withPositionalIds()
-    val out = ArrayList<SyncedLine>(lines.size + 4)
+    val out = ArrayList<SyncedLine>(lines.size)
     lines.forEachIndexed { i, line ->
+        if (line.isInterlude) {
+            if (out.lastOrNull()?.isInterlude != true) out += line
+            return@forEachIndexed
+        }
         out += line
-        val next = lines.getOrNull(i + 1) ?: return@forEachIndexed
-        val end = line.endMs ?: return@forEachIndexed
-        if (line.isInterlude || next.isInterlude) return@forEachIndexed
-        if (next.timeMs - end >= INTERLUDE_MIN_GAP_MS) out += SyncedLine(id = 0, timeMs = end, text = "")
+        val restEnd = lines.subList(i + 1, lines.size).firstOrNull { !it.isInterlude }?.timeMs ?: return@forEachIndexed
+        val end = sungEndMs(line, restEnd)
+        val markerStart = lines[i + 1].takeIf { it.isInterlude }?.timeMs ?: restEnd
+        if (restEnd - end >= INTERLUDE_MIN_GAP_MS && end < markerStart) {
+            out += SyncedLine(id = 0, timeMs = end, text = "")
+        }
     }
     return out.withPositionalIds()
 }

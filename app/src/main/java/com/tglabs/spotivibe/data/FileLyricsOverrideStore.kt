@@ -9,7 +9,7 @@ import com.tglabs.spotivibe.domain.LyricsOverride
 import com.tglabs.spotivibe.domain.cacheFileName
 import com.tglabs.spotivibe.domain.LyricsOverrideStore
 import com.tglabs.spotivibe.domain.LyricsResult
-import com.tglabs.spotivibe.domain.withPositionalIds
+import com.tglabs.spotivibe.domain.insertInterludeMarkers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -100,7 +100,7 @@ class FileLyricsOverrideStore(private val dir: File) : LyricsOverrideStore {
             savedAtMs = savedAtMs,
             result = LyricsResult(
                 trackId = trackId,
-                synced = synced?.map { it.toLine() }?.withPositionalIds(),
+                synced = synced?.map { it.toLine() }?.let(::insertInterludeMarkers),
                 plain = plain,
                 answerId = answerId,
             ),

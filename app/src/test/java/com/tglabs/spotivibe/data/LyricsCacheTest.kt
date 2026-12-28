@@ -63,6 +63,15 @@ class LyricsCacheTest {
     }
 
     /** Berkas dari versi sebelum TTML tidak punya field baru dan tetap harus terbaca. */
+    /** Entri dari versi sebelum taksiran jeda ada ikut mendapat penandanya, tanpa fetch ulang. */
+    @Test
+    fun `entri lama mendapat penanda jeda saat dibaca`() {
+        val c = cache()
+        val lama = listOf(SyncedLine(0, 1_000, "halo"), SyncedLine(1, 30_000, "lagi"))
+        c.put(LyricsResult("spotify:track:jeda", synced = lama, plain = null))
+        assertEquals(listOf("halo", "", "lagi"), c.get("spotify:track:jeda")?.synced?.map { it.text })
+    }
+
     @Test
     fun `berkas tanpa field TTML tetap terbaca dengan nilai bawaan`() {
         val dir = tmp.root.resolve("baru").apply { mkdirs() }

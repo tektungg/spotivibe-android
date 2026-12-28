@@ -135,4 +135,91 @@ class InterludeTest {
         val l = listOf(timed(1_000, 2_000), timed(2_000, null, text = ""), timed(9_000, 10_000))
         assertEquals(3, insertInterludeMarkers(l).size)
     }
+
+    // ── Taksiran akhir baris bertimer per baris ──────────────────
+
+    /** (waktu, isInterlude) tiap baris hasil, cukup untuk membaca bentuknya. */
+    private fun bentuk(vararg pairs: Pair<Long, String>) =
+        insertInterludeMarkers(lines(*pairs)).map { it.timeMs to it.isInterlude }
+
+    @Test
+    fun `baris pendek berentang panjang dianggap selesai setelah empat detik`() {
+        assertEquals(
+            listOf(0L to false, 4_000L to true, 20_000L to false),
+            bentuk(0L to "ab", 20_000L to "c"),
+        )
+    }
+
+    @Test
+    fun `taksiran mengikuti jumlah huruf tanpa spasi`() {
+        val duaPuluhHuruf = "abcd ".repeat(5).trim()
+        assertEquals(7_000L, bentuk(0L to duaPuluhHuruf, 20_000L to "c")[1].first)
+    }
+
+    @Test
+    fun `taksiran dibatasi dua belas detik`() {
+        val panjang = "a".repeat(100)
+        assertEquals(12_000L, bentuk(0L to panjang, 20_000L to "c")[1].first)
+        // Sisa dua detik bukan jeda.
+        assertEquals(2, bentuk(0L to panjang, 14_000L to "c").size)
+    }
+
+    @Test
+    fun `rentang delapan detik atau kurang tidak ditaksir`() {
+        assertEquals(2, bentuk(0L to "ab", 8_000L to "c").size)
+        assertEquals(3, bentuk(0L to "ab", 8_001L to "c").size)
+        assertEquals(8_000L, sungEndMs(lines(0L to "ab")[0], 8_000L))
+    }
+
+    @Test
+    fun `penanda bawaan yang telat dilebur dengan sisipan`() {
+        assertEquals(
+            listOf(0L to false, 4_000L to true, 30_000L to false),
+            bentuk(0L to "ab", 20_000L to "", 30_000L to "c"),
+        )
+    }
+
+    @Test
+    fun `penanda bawaan yang tepat waktu dipertahankan`() {
+        assertEquals(
+            listOf(0L to false, 3_000L to true, 30_000L to false),
+            bentuk(0L to "ab", 3_000L to "", 30_000L to "c"),
+        )
+    }
+
+    @Test
+    fun `baris kosong berurutan jadi satu jeda`() {
+        assertEquals(
+            listOf(0L to false, 2_000L to true, 9_000L to false),
+            bentuk(0L to "ab", 2_000L to "", 4_000L to "", 9_000L to "c"),
+        )
+    }
+
+    @Test
+    fun `baris terakhir dan daftar kosong tidak ditambahi apa pun`() {
+        assertEquals(1, bentuk(0L to "ab").size)
+        assertEquals(emptyList<SyncedLine>(), insertInterludeMarkers(emptyList()))
+    }
+
+    @Test
+    fun `baris per kata berakhir di kata terakhir walau end baris lebih jauh`() {
+        val kata = listOf(SyncedWord(0, "la ", 500), SyncedWord(500, "la", 1_500))
+        val hasil = insertInterludeMarkers(
+            listOf(timed(0, 9_000).copy(words = kata), timed(9_000, 10_000)),
+        )
+        assertEquals(listOf(0L, 1_500L, 9_000L), hasil.map { it.timeMs })
+    }
+
+    @Test
+    fun `kata terakhir tanpa waktu akhir dianggap dua detik`() {
+        val line = timed(0, null).copy(words = listOf(SyncedWord(0, "la "), SyncedWord(1_000, "la")))
+        assertEquals(3_000L, sungEndMs(line, 20_000))
+        assertEquals("tidak melewati baris berikutnya", 2_000L, sungEndMs(line, 2_000))
+    }
+
+    @Test
+    fun `menyisipkan dua kali memberi hasil yang sama`() {
+        val sekali = insertInterludeMarkers(lines(0L to "ab", 20_000L to "", 30_000L to "c"))
+        assertEquals(sekali, insertInterludeMarkers(sekali))
+    }
 }

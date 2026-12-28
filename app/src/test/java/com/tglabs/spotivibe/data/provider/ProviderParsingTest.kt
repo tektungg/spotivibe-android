@@ -120,11 +120,12 @@ class ProviderParsingTest {
         val lines = probe.result.synced!!
         assertEquals(ProbeSource.LrcMux, probe.probe)
         assertEquals(200.0, probe.durationSec!!, 0.001)
-        assertEquals(listOf("Yeah", "", "I've been tryna call", "Tanpa kata"), lines.map { it.text })
+        assertEquals(listOf("Yeah", "", "I've been tryna call", "", "Tanpa kata"), lines.map { it.text })
         assertTrue(lines[1].isInterlude)
         assertEquals(listOf("I've ", "been ", "tryna ", "call"), lines[2].words.map { it.text })
         assertEquals(28_824L, lines[2].words.last().endMs)
-        assertTrue(lines[3].words.isEmpty())
+        assertEquals("jeda mulai saat kata terakhir selesai", 28_824L, lines[3].timeMs)
+        assertTrue(lines[4].words.isEmpty())
         assertEquals(lines.indices.toList(), lines.map { it.id })
     }
 
