@@ -15,12 +15,18 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.scale
 import com.tglabs.spotivibe.MainActivity
 import com.tglabs.spotivibe.R
 import com.tglabs.spotivibe.SpotivibeApp
-import com.tglabs.spotivibe.domain.LyricsResult
-import com.tglabs.spotivibe.domain.NowPlaying
-import com.tglabs.spotivibe.domain.SyncedLine
+import com.tglabs.spotivibe.domain.CoverSize
+import com.tglabs.spotivibe.domain.NotificationContent
+import com.tglabs.spotivibe.domain.NotificationCover
+import com.tglabs.spotivibe.domain.NotificationInput
+import com.tglabs.spotivibe.domain.NotificationText
+import com.tglabs.spotivibe.domain.coverTargetSize
+import com.tglabs.spotivibe.domain.notificationContent
+import com.tglabs.spotivibe.domain.toNotificationContents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Foreground service yang menampilkan notification dengan synced lyric line.
@@ -55,11 +62,18 @@ class SpotivibeNotificationService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var observeJob: Job? = null
 
-    private var lastTrack: NowPlaying? = null
-    private var lastBitmap: Bitmap? = null
-    private var lastLine: SyncedLine? = null
-    private var lastPrevLine: SyncedLine? = null
-    private var lastNextLine: SyncedLine? = null
+    /** Yang terakhir tampil. startForeground butuh notifikasi sah sebelum aliran controller terbaca. */
+    private var lastContent: NotificationContent<Bitmap> = notificationContent(NotificationInput(), cover = null)
+
+    private val notificationCover = NotificationCover(shrink = ::shrinkCover, sameImage = Bitmap::sameAs)
+
+    // Dibuat sekali per service, bukan per kiriman: tiap pembuatan PendingIntent
+    // adalah satu panggilan Binder.
+    private val notificationManager by lazy { getSystemService(NotificationManager::class.java) }
+    private val previousIntent by lazy { actionPendingIntent(ActionReceiver.ACTION_PREVIOUS, REQ_PREV) }
+    private val playPauseIntent by lazy { actionPendingIntent(ActionReceiver.ACTION_PLAY_PAUSE, REQ_PLAY_PAUSE) }
+    private val nextIntent by lazy { actionPendingIntent(ActionReceiver.ACTION_NEXT, REQ_NEXT) }
+    private val openAppIntent by lazy { openAppPendingIntent() }
 
     private val actionReceiver = ActionReceiver()
 
@@ -89,11 +103,11 @@ class SpotivibeNotificationService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
                     NOTIF_ID,
-                    buildNotification(),
+                    buildNotification(lastContent),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
                 )
             } else {
-                startForeground(NOTIF_ID, buildNotification())
+                startForeground(NOTIF_ID, buildNotification(lastContent))
             }
             Log.d(TAG, "startForeground OK")
         } catch (t: Throwable) {
@@ -127,35 +141,47 @@ class SpotivibeNotificationService : Service() {
             }
         }
 
-        // Combine 4: track + bitmap + lyrics + currentLineIndex.
-        // Compute prev/next line dari lyrics.synced + index supaya bisa tampil
-        // 3-baris karaoke style di expanded notification + lock screen.
+        // Hanya dikirim kalau yang tampil berubah; laporan posisi player saja
+        // tidak. Isi pertama selalu dikirim, jadi service yang dimulai ulang
+        // langsung memperbarui notifikasinya.
         launch {
             combine(
                 controller.track,
                 controller.albumBitmap,
                 controller.lyrics,
                 controller.currentLineIndex,
-            ) { track, bitmap, lyrics, idx ->
-                LyricsSnapshot(track, bitmap, lyrics, idx)
-            }.collect { snapshot ->
-                val synced = snapshot.lyrics?.synced
-                lastTrack = snapshot.track
-                lastBitmap = snapshot.bitmap
-                lastLine = synced?.getOrNull(snapshot.idx)
-                lastPrevLine = synced?.getOrNull(snapshot.idx - 1)
-                lastNextLine = synced?.getOrNull(snapshot.idx + 1)
-                refreshNotification()
+            ) { track, cover, lyrics, lineIndex ->
+                NotificationInput(track, cover, lyrics?.synced, lineIndex)
+            }.toNotificationContents(notificationCover::prepare).collect { content ->
+                lastContent = content
+                notificationManager.notify(NOTIF_ID, buildNotification(content))
             }
         }
     }
 
-    private data class LyricsSnapshot(
-        val track: NowPlaying?,
-        val bitmap: Bitmap?,
-        val lyrics: LyricsResult?,
-        val idx: Int,
-    )
+    /**
+     * Kecilkan cover ke ukuran ikon besar sistem, di luar main thread. Yang
+     * lebih besar dari itu hanya menambah beban Binder di tiap kiriman.
+     */
+    private suspend fun shrinkCover(cover: Bitmap): Bitmap {
+        val source = CoverSize(cover.width, cover.height)
+        val target = coverTargetSize(
+            source = source,
+            bounds = CoverSize(
+                width = resources.getDimensionPixelSize(android.R.dimen.notification_large_icon_width),
+                height = resources.getDimensionPixelSize(android.R.dimen.notification_large_icon_height),
+            ),
+        )
+        if (target == source) return cover
+        return withContext(Dispatchers.Default) {
+            try {
+                cover.scale(target.width, target.height)
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "Cover notifikasi gagal dikecilkan, pakai ukuran asli: ${e.message}")
+                cover
+            }
+        }
+    }
 
     /**
      * Reactive observer untuk overlay preference. Combine flag enabled + initial
@@ -255,85 +281,58 @@ class SpotivibeNotificationService : Service() {
         }
     }
 
-    private fun refreshNotification() {
-        val notif = buildNotification()
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_ID, notif)
-    }
-
-    private fun buildNotification(): android.app.Notification {
-        val track = lastTrack
-        val current = lastLine
-        val prev = lastPrevLine
-        val next = lastNextLine
-        val isPaused = track?.isPaused ?: true
-
-        // 3-baris karaoke style — prev (dim) / current (highlighted ▸) / next (dim).
-        // Perakitan teksnya murni dan diuji di NotificationTextTest.
-        val teks = com.tglabs.spotivibe.domain.notificationText(
-            title = track?.title,
-            artist = track?.artist,
-            window = com.tglabs.spotivibe.domain.LyricWindow(
-                prev = prev?.text,
-                current = current?.text,
-                next = next?.text,
-            ),
-        )
-        val title = teks.title
-        val subtitle = teks.subtitle
-        val prevText = teks.prev
-        val nextText = teks.next
-        val currMarked = teks.current
-
-        val prevPi = actionPendingIntent(ActionReceiver.ACTION_PREVIOUS, REQ_PREV)
-        val playPausePi = actionPendingIntent(ActionReceiver.ACTION_PLAY_PAUSE, REQ_PLAY_PAUSE)
-        val nextPi = actionPendingIntent(ActionReceiver.ACTION_NEXT, REQ_NEXT)
-
-        val contentIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val contentPi = PendingIntent.getActivity(
-            this,
-            REQ_CONTENT,
-            contentIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-
-        val playPauseIcon = if (isPaused) {
+    private fun buildNotification(content: NotificationContent<Bitmap>): android.app.Notification {
+        val text = content.text
+        val playPauseIcon = if (content.isPaused) {
             android.R.drawable.ic_media_play
         } else {
             android.R.drawable.ic_media_pause
         }
-        val playPauseLabel = if (isPaused) "Play" else "Pause"
-
-        // InboxStyle — multiple lines (up to 7 di expanded, biasanya 5 di lock screen).
-        // Pakai 3 baris untuk karaoke effect prev/current/next.
-        val inboxStyle = NotificationCompat.InboxStyle()
-            .setBigContentTitle(title)
-            .setSummaryText(subtitle)
-            .addLine(prevText)
-            .addLine(currMarked)
-            .addLine(nextText)
+        val playPauseLabel = if (content.isPaused) "Play" else "Pause"
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(currMarked)
-            .setSubText(subtitle)
-            .setContentIntent(contentPi)
+            .setContentTitle(text.title)
+            .setContentText(text.current)
+            .setSubText(text.subtitle)
+            .setContentIntent(openAppIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setColor(ACCENT_COLOR)
-            .setStyle(inboxStyle)
-            .addAction(android.R.drawable.ic_media_previous, "Previous", prevPi)
-            .addAction(playPauseIcon, playPauseLabel, playPausePi)
-            .addAction(android.R.drawable.ic_media_next, "Next", nextPi)
+            .setStyle(karaokeStyle(text))
+            .addAction(android.R.drawable.ic_media_previous, "Previous", previousIntent)
+            .addAction(playPauseIcon, playPauseLabel, playPauseIntent)
+            .addAction(android.R.drawable.ic_media_next, "Next", nextIntent)
 
-        lastBitmap?.let { builder.setLargeIcon(it) }
+        content.cover?.let { builder.setLargeIcon(it) }
 
         return builder.build()
+    }
+
+    /**
+     * 3 baris karaoke: prev (dim) / current (highlighted ▸) / next (dim).
+     * InboxStyle memuat sampai 7 baris di expanded, biasanya 5 di lock screen.
+     */
+    private fun karaokeStyle(text: NotificationText): NotificationCompat.InboxStyle =
+        NotificationCompat.InboxStyle()
+            .setBigContentTitle(text.title)
+            .setSummaryText(text.subtitle)
+            .addLine(text.prev)
+            .addLine(text.current)
+            .addLine(text.next)
+
+    private fun openAppPendingIntent(): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        return PendingIntent.getActivity(
+            this,
+            REQ_CONTENT,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     private fun actionPendingIntent(action: String, requestCode: Int): PendingIntent {
@@ -350,7 +349,7 @@ class SpotivibeNotificationService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val nm = notificationManager
 
         // Cleanup channel lama (jaga2 user upgrade dari versi lama)
         listOf("spotivibe_media", "spotivibe_lyrics").forEach { oldId ->
