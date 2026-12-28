@@ -26,7 +26,8 @@ data class LyricsOverride(
  * bisa diuji tanpa menyeret penyimpanan, sama seperti [LyricsStatsRecorder].
  */
 fun interface LyricsOverrideSource {
-    fun overrideFor(trackId: String): LyricsResult?
+    /** Suspend karena sumbernya boleh memuat isi disk dulu sebelum menjawab. */
+    suspend fun overrideFor(trackId: String): LyricsResult?
 
     companion object {
         /** Tidak pernah punya override. Default untuk test. */

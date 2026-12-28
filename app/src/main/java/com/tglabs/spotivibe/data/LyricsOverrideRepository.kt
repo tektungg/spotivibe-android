@@ -4,9 +4,12 @@ import android.util.Log
 import com.tglabs.spotivibe.domain.LyricsOverride
 import com.tglabs.spotivibe.domain.LyricsOverrideStore
 import com.tglabs.spotivibe.domain.LyricsResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -15,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * ```
  * overrides
- *    ├─ startup       : diisi dari store disk
+ *    ├─ akses pertama : diisi dari store disk
  *    ├─ tanpa centang : memori saja, hilang saat proses mati
  *    └─ dengan centang: memori DAN disk
  * ```
@@ -23,6 +26,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Satu lookup, satu konsep. Kalau pilihan sesi dan permanen jadi dua lapis
  * terpisah, keduanya harus dijaga tetap konsisten dan itu sumber bug yang tidak
  * perlu.
+ *
+ * Isi disk dimuat saat pertama dibutuhkan, bukan saat startup, supaya lookup
+ * lirik pertama tidak bisa mendahuluinya.
  */
 class LyricsOverrideRepository(
     private val store: LyricsOverrideStore,
@@ -41,22 +47,49 @@ class LyricsOverrideRepository(
     private val _revision = MutableStateFlow(0)
     val revision: StateFlow<Int> = _revision.asStateFlow()
 
-    /** Muat yang permanen dari disk. Dipanggil sekali saat startup. */
-    suspend fun restore() {
-        runCatching { store.loadAll() }
-            .onSuccess { daftar ->
-                daftar.forEach {
-                    overrides[it.trackId] = it.result
-                    remembered += it.trackId
-                }
-                Log.d(TAG, "restore(): ${daftar.size} override permanen dimuat")
-                if (daftar.isNotEmpty()) _revision.value++
-            }
-            .onFailure { Log.w(TAG, "Gagal memuat override: ${it.message}") }
+    /** Menjaga pemuatan dan penulisan ke store supaya tidak saling menyalip. */
+    private val storeMutex = Mutex()
+
+    /** True hanya setelah pemuatan berhasil. Yang gagal dicoba lagi nanti. */
+    @Volatile
+    private var loaded = false
+
+    /**
+     * Muat yang permanen dari disk kalau belum. Panggil dengan [storeMutex]
+     * terkunci.
+     *
+     * Kegagalan cukup dicatat. Pilihan yang sudah ada di memori dibiarkan,
+     * karena lebih baru daripada isi disk.
+     */
+    private suspend fun restore() {
+        if (loaded) return
+        val saved = try {
+            store.loadAll()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Gagal memuat override: ${e.message}")
+            return
+        }
+        saved.forEach {
+            overrides.putIfAbsent(it.trackId, it.result)
+            remembered += it.trackId
+        }
+        loaded = true
+        if (saved.isNotEmpty()) _revision.value++
+        Log.d(TAG, "restore(): ${saved.size} override permanen dimuat")
     }
 
-    fun overrideFor(trackId: String): LyricsResult? = overrides[trackId]
+    /** Lirik pilihan user untuk [trackId]. Panggilan pertama menunggu isi disk dimuat. */
+    suspend fun overrideFor(trackId: String): LyricsResult? {
+        if (!loaded) storeMutex.withLock { restore() }
+        return overrides[trackId]
+    }
 
+    /**
+     * Apakah pilihan untuk [trackId] ada di disk. Tidak memicu pemuatan; amati
+     * [revision] untuk tahu kapan jawabannya berubah.
+     */
     fun isRemembered(trackId: String): Boolean = trackId in remembered
 
     /**
@@ -72,7 +105,8 @@ class LyricsOverrideRepository(
         result: LyricsResult,
         lrclibId: Long,
         remember: Boolean,
-    ) {
+    ): Unit = storeMutex.withLock {
+        restore()
         overrides[trackId] = result
         if (remember) {
             val ok = runCatching {
@@ -93,7 +127,8 @@ class LyricsOverrideRepository(
     }
 
     /** Buang dari memori DAN disk sekaligus. */
-    suspend fun forget(trackId: String) {
+    suspend fun forget(trackId: String): Unit = storeMutex.withLock {
+        restore()
         overrides.remove(trackId)
         remembered -= trackId
         runCatching { store.delete(trackId) }

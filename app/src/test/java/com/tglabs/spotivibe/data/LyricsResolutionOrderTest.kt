@@ -9,7 +9,9 @@ import com.tglabs.spotivibe.domain.SyncedLine
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * Urutan resolusi lirik: override → mem cache → disk cache → jaringan.
@@ -21,6 +23,9 @@ import org.junit.Test
  */
 class LyricsResolutionOrderTest {
 
+    @get:Rule
+    val tmp = TemporaryFolder()
+
     private class FakeDisk(var isi: LyricsResult? = null) : LyricsDiskCache {
         var jumlahGet = 0
         var jumlahPut = 0
@@ -31,6 +36,26 @@ class LyricsResolutionOrderTest {
         override fun put(result: LyricsResult, confirmed: Boolean) {
             jumlahPut++
             isi = result
+        }
+    }
+
+    /** Mencatat panggilan, supaya "tidak menyentuh jaringan" bisa dibuktikan. */
+    private class CountingApi : LrclibApi {
+        var calls = 0
+
+        override suspend fun get(
+            trackName: String,
+            artistName: String,
+            albumName: String,
+            duration: Int,
+        ): LrclibResponse<LrclibDto> {
+            calls++
+            return LrclibResponse.failure(404)
+        }
+
+        override suspend fun search(trackName: String, artistName: String): LrclibResponse<List<LrclibDto>> {
+            calls++
+            return LrclibResponse.success(emptyList())
         }
     }
 
@@ -84,6 +109,30 @@ class LyricsResolutionOrderTest {
 
         assertEquals("disk tidak boleh dibaca", 0, disk.jumlahGet)
         assertEquals("disk tidak boleh ditulis", 0, disk.jumlahPut)
+    }
+
+    /**
+     * REGRESI: dari berkas di disk sampai fetchLyrics, tanpa langkah penyiapan
+     * apa pun. Semua objek dibuat baru, seperti setelah proses mati.
+     */
+    @Test
+    fun `pilihan yang diingat bertahan setelah proses mati`() = runTest {
+        LyricsOverrideRepository(FileLyricsOverrideStore(tmp.root))
+            .apply("t1", lirik("diingat"), lrclibId = 42, remember = true)
+
+        val disk = FakeDisk(lirik("dari disk"))
+        val api = CountingApi()
+        val setelahRestart = LyricsOverrideRepository(FileLyricsOverrideStore(tmp.root))
+        val repo = LyricsRepository(
+            diskCache = disk,
+            overrides = { trackId -> setelahRestart.overrideFor(trackId) },
+            lrclibApi = api,
+        )
+
+        assertEquals("diingat", teksDari(repo.ambil()))
+        assertEquals("disk cache tidak boleh dibaca", 0, disk.jumlahGet)
+        assertEquals("disk cache tidak boleh ditulis", 0, disk.jumlahPut)
+        assertEquals("jaringan tidak boleh disentuh", 0, api.calls)
     }
 
     @Test
