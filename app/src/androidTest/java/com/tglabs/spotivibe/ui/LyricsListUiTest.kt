@@ -1,9 +1,11 @@
 package com.tglabs.spotivibe.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tglabs.spotivibe.domain.LyricsResult
 import com.tglabs.spotivibe.domain.LyricsState
@@ -13,6 +15,7 @@ import com.tglabs.spotivibe.ui.component.LyricsContent
 import com.tglabs.spotivibe.ui.component.LyricsList
 import com.tglabs.spotivibe.ui.theme.SpotivibeTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,8 +111,11 @@ class LyricsListUiTest {
      */
     @Test
     fun barisKosongTetapMemakanRuang() {
-        pasang(siap("ada isinya", ""))
-        compose.onNodeWithText("♪").assertIsDisplayed()
+        pasang(siap("satu", "", "dua", "tiga"), activeIndex = -1)
+        fun batas(teks: String) = compose.onNodeWithText(teks).getUnclippedBoundsInRoot()
+        val lewatJeda = batas("dua").top - batas("satu").bottom
+        val rapat = batas("tiga").top - batas("dua").bottom
+        assertTrue("jeda $lewatJeda, rapat $rapat", lewatJeda > rapat + 8.dp)
     }
 
     // ── Ketukan sampai ke callback ───────────────────────────────

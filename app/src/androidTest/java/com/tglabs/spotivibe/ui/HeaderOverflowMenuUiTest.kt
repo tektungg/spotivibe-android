@@ -32,8 +32,10 @@ class HeaderOverflowMenuUiTest {
     private var bukaSettings = 0
     private var lupakan = 0
     private var sinkron = 0
+    private var tolak = 0
+    private var ambilLagi = 0
 
-    private fun pasang(showForgetOverride: Boolean = false, adaLagu: Boolean = true) {
+    private fun pasang(showForgetOverride: Boolean = false, adaLagu: Boolean = true, bisaDitolak: Boolean = false) {
         compose.setContent {
             SpotivibeTheme {
                 HeaderOverflowMenu(
@@ -41,6 +43,8 @@ class HeaderOverflowMenuUiTest {
                         onSearchLyrics = { cariLirik++ },
                         onOpenSettings = { bukaSettings++ },
                         onSyncSong = if (adaLagu) ({ sinkron++ }) else null,
+                        onWrongLyrics = if (bisaDitolak) ({ tolak++ }) else null,
+                        onFetchAgain = if (bisaDitolak) ({ ambilLagi++ }) else null,
                         showForgetOverride = showForgetOverride,
                         onForgetOverride = { lupakan++ },
                     ),
@@ -137,6 +141,25 @@ class HeaderOverflowMenuUiTest {
         pasang(adaLagu = false)
         buka()
         compose.onNodeWithText("Sync this song").assertDoesNotExist()
+    }
+
+    @Test
+    fun menolakLirikDanMengambilLagiMemanggilCallbackNya() {
+        pasang(bisaDitolak = true)
+        buka()
+        compose.onNodeWithText("Wrong lyrics?").performClick()
+        buka()
+        compose.onNodeWithText("Fetch again").performClick()
+        assertEquals(1, tolak)
+        assertEquals(1, ambilLagi)
+    }
+
+    @Test
+    fun menolakLirikTersembunyiKalauTidakAdaYangBisaDitolak() {
+        pasang(bisaDitolak = false)
+        buka()
+        compose.onNodeWithText("Wrong lyrics?").assertDoesNotExist()
+        compose.onNodeWithText("Fetch again").assertDoesNotExist()
     }
 
     /** Menu harus menutup sendiri setelah dipilih, bukan menggantung terbuka. */
