@@ -73,7 +73,7 @@ private fun StringBuilder.appendLyrics(info: DebugInfo) {
     if (report == null) {
         appendLine("Sources: no network lookup for this track (cache or saved lyrics)")
     } else {
-        appendLine("Winner: ${report.winner?.displayName ?: "none"}")
+        appendLine("Winner: ${report.winner?.displayName ?: "none"}" + report.winReason?.let { " (${it.label})" }.orEmpty())
         report.entries.forEach { e -> appendLine("  ${e.id.displayName}: ${describeOutcome(e)}") }
     }
     appendLine()
@@ -98,8 +98,10 @@ private fun describeState(state: LyricsState?): String = when (state) {
 }
 
 private fun describeOutcome(entry: SourceEntry): String = when (val o = entry.outcome) {
-    is SourceOutcome.Found -> "found · ${o.tier.name.lowercase()}" + (entry.durationSec?.let { " · %.1f s".format(Locale.ROOT, it) } ?: "")
+    is SourceOutcome.Found -> "found · ${o.tier.name.lowercase()}" + (entry.durationSec?.let { " · %.1f s".format(Locale.ROOT, it) } ?: "") +
+        entry.result?.let { r -> listOfNotNull(dominantScript(r)?.name?.lowercase(), r.answerId) }.orEmpty().joinToString("") { " · $it" }
     SourceOutcome.NotFound -> "not found"
+    SourceOutcome.Unconfirmed -> "no answer yet"
     is SourceOutcome.Failed -> "failed · ${describeFailure(o.reason)} · ${o.reason}"
     SourceOutcome.Skipped -> "skipped (cooling down)"
     SourceOutcome.NotAsked -> "not asked (race ended first)"

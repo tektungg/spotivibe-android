@@ -58,6 +58,10 @@ fun titlesMatch(trackTitle: String, candidateTitle: String): Boolean {
     return VERSION_WORDS.none { it in candidateWords && it !in trackWords }
 }
 
+/** Judul dan artis cocok. Artis yang tidak dilaporkan player tidak bisa dibandingkan, jadi dilewati. */
+fun tracksMatch(title: String, artist: String, candidateTitle: String, candidateArtist: String): Boolean =
+    titlesMatch(title, candidateTitle) && (artist.isBlank() || artistsMatch(artist, candidateArtist))
+
 /** Judul untuk dibandingkan: tanpa kurung, akhiran versi rilis, dan "feat. ...". */
 private fun matchForm(raw: String): String {
     val stripped = raw.replace(BRACKETED, " ")

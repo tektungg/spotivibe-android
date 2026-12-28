@@ -29,6 +29,8 @@ import com.tglabs.spotivibe.domain.sourceReportOf
 import com.tglabs.spotivibe.domain.cacheEntryFor
 import com.tglabs.spotivibe.domain.combineProviderAnswers
 import com.tglabs.spotivibe.domain.isRaceSettled
+import com.tglabs.spotivibe.domain.lookupTrace
+import com.tglabs.spotivibe.domain.winReason
 import com.tglabs.spotivibe.domain.outcomeOf
 import com.tglabs.spotivibe.domain.resolveWithStale
 import com.tglabs.spotivibe.domain.retryBackoffMs
@@ -53,10 +55,10 @@ import retrofit2.converter.moshi.MoshiConverterFactory
  *
  * 1. **In-memory** ([memCache]) — paling cepat, hanya valid per session.
  * 2. **Disk** ([diskCache]) — JSON file, survive process restart, dengan TTL
- *    30 hari (positive) / 1 hari (negative).
+ *    30 hari (positive) / 6 jam atau 1 jam (negative).
  * 3. **Network** — hanya kalau [network] bilang online. LRCLIB ([LrclibProvider])
- *    dan sumber komunitas ([providers]) berlomba bersamaan; yang timing-nya
- *    paling halus menang (lihat `domain/ProviderRace.kt`).
+ *    dan sumber komunitas ([providers]) berlomba bersamaan; lagu yang
+ *    persis menang, lalu timing paling halus (lihat `domain/ProviderRace.kt`).
  *
  * Semua exception ditelan — return [LyricsResult] kosong (hasContent=false)
  * kalau gagal. Caller cukup cek [LyricsResult.hasContent].
@@ -108,7 +110,14 @@ class LyricsRepository(
     }
 
     private fun memCacheGet(key: String): LyricsResult? = synchronized(memCache) { memCache[key] }
+
+    /**
+     * Hanya hasil BERISI. Mem cache tidak punya masa berlaku, jadi "tidak
+     * ketemu" di sini akan bertahan sampai proses mati dan mengalahkan TTL
+     * pendek yang dijaga disk.
+     */
     private fun memCachePut(key: String, value: LyricsResult) {
+        if (!value.hasContent) return
         synchronized(memCache) { memCache[key] = value }
     }
 
@@ -223,12 +232,12 @@ class LyricsRepository(
         // di situlah kegagalan jaringan ikut tersimpan sebagai "tidak ada".
         cacheEntryFor(trackId, lookup)?.let { entry ->
             memCachePut(trackId, entry)
-            diskCache.put(entry)
+            diskCache.put(entry, confirmed = (lookup as? LyricsLookup.NotFound)?.confirmed ?: true)
         }
 
         val state = when (val l = lookup) {
             is LyricsLookup.Found -> LyricsState.Ready(l.result)
-            LyricsLookup.NotFound -> LyricsState.NotFound
+            is LyricsLookup.NotFound -> LyricsState.NotFound
             is LyricsLookup.Unavailable -> {
                 Log.w(TAG, "Lirik tidak tersedia untuk $trackId: ${l.reason}")
                 // Jaringan hilang di tengah percobaan: tampilkan sebagai
@@ -345,13 +354,21 @@ class LyricsRepository(
      */
     suspend fun askSource(id: ProviderId, query: TrackQuery): SourceEntry = withContext(Dispatchers.IO) {
         val provider = if (id == ProviderId.Lrclib) lrclib else providers.firstOrNull { it.id == id }
-        val probe = provider?.lookup(query) ?: ProviderProbe.Failed("source unavailable")
+        val answer = provider?.timedLookup(query)
+            ?: ProviderAnswer(id, ProviderProbe.Failed("source unavailable"))
+        val probe = answer.probe
         if (id != ProviderId.Lrclib) cooldown.record(id, probe)
         val content = probe as? ProviderProbe.Content
-        val entry = SourceEntry(id, probe.toOutcome(), content?.result, content?.durationSec)
+        val entry = SourceEntry(id, probe.toOutcome(), content?.result, content?.durationSec, answer.elapsedMs)
         val current = _reports.value[query.trackId] ?: SourceReport(query.trackId, emptyList(), winner = null)
         putReport(current.with(entry))
         entry
+    }
+
+    private suspend fun LyricsProvider.timedLookup(query: TrackQuery): ProviderAnswer {
+        val started = System.nanoTime()
+        val probe = lookup(query)
+        return ProviderAnswer(id, probe, elapsedMs = (System.nanoTime() - started) / NANOS_PER_MS)
     }
 
     /** Peserta perlombaan: LRCLIB selalu, sumber komunitas kalau aktif dan tidak sedang dijeda. */
@@ -376,15 +393,16 @@ class LyricsRepository(
         val skipped = if (communitySources()) providers.filter { cooldown.isCoolingDown(it.id) }.map { it.id } else emptyList()
         val events = Channel<RaceEvent>(Channel.UNLIMITED)
         val jobs = peserta.map { p ->
-            launch { events.send(RaceEvent.Answer(ProviderAnswer(p.id, p.lookup(query)))) }
+            launch { events.send(RaceEvent.Answer(p.timedLookup(query))) }
         }
         val answers = collectRace(events, peserta.map { it.id }.toSet(), query.durationSec)
         jobs.forEach { it.cancel() }
-        val winner = pickProviderWinner(answers, query.durationSec)?.id
-        putReport(sourceReportOf(query.trackId, answers, peserta.map { it.id }, skipped, winner))
-        combineProviderAnswers(answers, query.durationSec).also {
-            Log.d(TAG, "Lookup ${query.trackId}: ${answers.map { a -> a.id to a.probe::class.simpleName }} -> $it")
-        }
+        val winner = pickProviderWinner(answers, query.durationSec)
+        val report = sourceReportOf(query.trackId, answers, peserta.map { it.id }, skipped, winner?.id)
+            .copy(winReason = winner?.let { winReason(it, query.durationSec) })
+        putReport(report)
+        Log.i(TAG, lookupTrace(report))
+        combineProviderAnswers(answers, query.durationSec, skipped)
     }
 
     private suspend fun CoroutineScope.collectRace(
@@ -429,6 +447,7 @@ class LyricsRepository(
         /** Report yang disimpan: lagu aktif plus antrean preload, dengan sisa. */
         private const val MAX_REPORTS = 8
         private const val MEM_CACHE_MAX = 50
+        private const val NANOS_PER_MS = 1_000_000L
 
         /** Total percobaan untuk fetch normal. Preload selalu 1. */
         private const val MAX_ATTEMPTS = 3

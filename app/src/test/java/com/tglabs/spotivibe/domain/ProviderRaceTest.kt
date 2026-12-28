@@ -125,7 +125,7 @@ class ProviderRaceTest {
     @Test
     fun `LRCLIB tidak ada dan komunitas gagal tetap NotFound`() {
         val hasil = combineProviderAnswers(listOf(failed(ProviderId.Amll), absent(ProviderId.Lrclib)), target)
-        assertEquals(LyricsLookup.NotFound, hasil)
+        assertEquals(LyricsLookup.NotFound(confirmed = false), hasil)
     }
 
     @Test
@@ -136,11 +136,94 @@ class ProviderRaceTest {
 
     @Test
     fun `tanpa LRCLIB NotFound hanya kalau semua tidak ada`() {
-        assertEquals(LyricsLookup.NotFound, combineProviderAnswers(listOf(absent(ProviderId.Amll)), target))
+        assertEquals(LyricsLookup.NotFound(), combineProviderAnswers(listOf(absent(ProviderId.Amll)), target))
         assertTrue(
             combineProviderAnswers(listOf(absent(ProviderId.Amll), failed(ProviderId.LrcMux)), target)
                 is LyricsLookup.Unavailable,
         )
         assertTrue(combineProviderAnswers(emptyList(), target) is LyricsLookup.Unavailable)
+    }
+
+    /** Belum pasti: di-cache lebih pendek, tapi tetap di-cache. */
+    @Test
+    fun `NotFound hanya pasti kalau semua sumber menjawab tidak ada`() {
+        val semuaTidakAda = listOf(absent(ProviderId.Amll), absent(ProviderId.Lrclib))
+        assertEquals(LyricsLookup.NotFound(confirmed = true), combineProviderAnswers(semuaTidakAda, target))
+        assertEquals(
+            LyricsLookup.NotFound(confirmed = false),
+            combineProviderAnswers(semuaTidakAda, target, skipped = listOf(ProviderId.LrcMux)),
+        )
+        val belumAda = ProviderAnswer(ProviderId.LrcMux, ProviderProbe.Unconfirmed)
+        assertEquals(LyricsLookup.NotFound(confirmed = false), combineProviderAnswers(semuaTidakAda + belumAda, target))
+    }
+
+    @Test
+    fun `jawaban belum pasti dari LRCMux tidak menghalangi lirik LRCLIB`() {
+        val belumAda = ProviderAnswer(ProviderId.LrcMux, ProviderProbe.Unconfirmed)
+        assertEquals(ProviderId.Lrclib, pickProviderWinner(listOf(belumAda, line(ProviderId.Lrclib)), target)?.id)
+    }
+
+    // ── Lagu yang persis lebih dulu ──────────────────────────────
+
+    private fun ProviderAnswer.persis() = copy(probe = (probe as ProviderProbe.Content).copy(exactTrack = true))
+
+    @Test
+    fun `per baris dari lagu yang persis mengalahkan per kata yang cocok lewat judul`() {
+        val menang = pickProviderWinner(listOf(word(ProviderId.LrcMux), line(ProviderId.Amll).persis()), target)
+        assertEquals(ProviderId.Amll, menang?.id)
+        assertEquals(WinReason.ExactTrack, winReason(menang!!, target))
+    }
+
+    /** `dur` TTML kadang waktu baris terakhir; ID-nya tetap pasti. */
+    @Test
+    fun `lagu yang persis tidak dinilai dari durasinya`() {
+        val amll = line(ProviderId.Amll, durasi = 170.0).persis()
+        assertEquals(ProviderId.Amll, pickProviderWinner(listOf(word(ProviderId.LrcMux), amll), target)?.id)
+    }
+
+    @Test
+    fun `teks polos dari lagu yang persis tidak diistimewakan`() {
+        val menang = pickProviderWinner(listOf(plain(ProviderId.Amll).persis(), line(ProviderId.Lrclib)), target)
+        assertEquals(ProviderId.Lrclib, menang?.id)
+        assertEquals(WinReason.BestTiming, winReason(menang!!, target))
+    }
+
+    @Test
+    fun `AMLL yang cocok lewat judul tidak diistimewakan`() {
+        assertEquals(
+            ProviderId.LrcMux,
+            pickProviderWinner(listOf(word(ProviderId.LrcMux), line(ProviderId.Amll)), target)?.id,
+        )
+    }
+
+    @Test
+    fun `per baris dari lagu yang persis langsung menghentikan perlombaan`() {
+        val pending = setOf(ProviderId.LrcRed, ProviderId.LrcMux, ProviderId.Lrclib)
+        assertTrue(isRaceSettled(listOf(line(ProviderId.Amll).persis()), pending, target))
+        assertFalse(isRaceSettled(listOf(plain(ProviderId.Amll).persis()), pending, target))
+    }
+
+    /** Perlombaan yang berhenti lebih awal harus memberi pemenang yang sama. */
+    @Test
+    fun `berhenti lebih awal tidak pernah mengubah pemenang`() {
+        val pilihan = listOf(
+            listOf(word(ProviderId.Amll).persis(), line(ProviderId.Amll).persis(), plain(ProviderId.Amll).persis(), absent(ProviderId.Amll)),
+            listOf(word(ProviderId.LrcRed), line(ProviderId.LrcRed), absent(ProviderId.LrcRed)),
+            listOf(word(ProviderId.LrcMux), word(ProviderId.LrcMux, durasi = 260.0), ProviderAnswer(ProviderId.LrcMux, ProviderProbe.Unconfirmed)),
+            listOf(line(ProviderId.Lrclib), word(ProviderId.Lrclib), failed(ProviderId.Lrclib)),
+        )
+        val kombinasi = pilihan.fold(listOf(emptyList<ProviderAnswer>())) { acc, opsi -> acc.flatMap { a -> opsi.map { a + it } } }
+        for (jawaban in kombinasi) for (mask in 1 until (1 shl jawaban.size)) {
+            val datang = jawaban.filterIndexed { i, _ -> mask and (1 shl i) != 0 }
+            val pending = (jawaban - datang.toSet()).map { it.id }.toSet()
+            if (isRaceSettled(datang, pending, target)) {
+                assertEquals(pickProviderWinner(jawaban, target), pickProviderWinner(datang, target))
+            }
+        }
+    }
+
+    @Test
+    fun `alasan menang membedakan versi yang durasinya lain`() {
+        assertEquals(WinReason.OtherVersion, winReason(line(ProviderId.Lrclib, durasi = 260.0), target))
     }
 }

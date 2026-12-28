@@ -28,7 +28,7 @@ class LyricsResolutionOrderTest {
             jumlahGet++
             return isi
         }
-        override fun put(result: LyricsResult) {
+        override fun put(result: LyricsResult, confirmed: Boolean) {
             jumlahPut++
             isi = result
         }

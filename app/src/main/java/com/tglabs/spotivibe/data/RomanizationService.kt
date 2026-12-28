@@ -155,7 +155,7 @@ class RomanizationService {
                 Script.LATIN -> null
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "romanize() failed for line='${text.take(40)}…': ${t.message}", t)
+            Log.w(TAG, "romanize() failed (${text.length} chars): ${t.message}", t)
             null
         }
         if (result != null) cachePut(key, result)

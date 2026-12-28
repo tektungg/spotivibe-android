@@ -36,9 +36,11 @@ class LyricsRaceRepositoryTest {
 
     private class NoDisk : LyricsDiskCache {
         var put: LyricsResult? = null
+        var confirmed: Boolean? = null
         override fun get(trackId: String): LyricsResult? = null
-        override fun put(result: LyricsResult) {
+        override fun put(result: LyricsResult, confirmed: Boolean) {
             put = result
+            this.confirmed = confirmed
         }
     }
 
@@ -148,6 +150,27 @@ class LyricsRaceRepositoryTest {
         val state = repo(listOf(gagal), lrclib = FakeLrclib(emptyList()), disk = disk).ambil()
         assertEquals(LyricsState.NotFound, state)
         assertEquals(false, disk.put?.hasContent)
+        assertEquals("sumber gagal berarti belum pasti", false, disk.confirmed)
+    }
+
+    /** Mem cache tidak punya masa berlaku; hasil kosong di sana akan mengalahkan TTL disk. */
+    @Test
+    fun `hasil kosong tidak menetap di memori`() {
+        val amll = FakeProvider(ProviderId.Amll, 0, ProviderProbe.Absent)
+        val r = repo(listOf(amll), lrclib = FakeLrclib(emptyList()))
+        r.ambil()
+        r.ambil()
+        assertEquals(2, amll.calls.get())
+    }
+
+    @Test
+    fun `per baris dari lagu yang persis mengalahkan per kata lewat judul`() {
+        val baris = ProviderProbe.Content(
+            LyricsResult("t1", listOf(SyncedLine(0, 1_000, "dari amll")), null), 200.0, ProbeSource.Amll, exactTrack = true,
+        )
+        val amll = FakeProvider(ProviderId.Amll, 40, baris)
+        val mux = FakeProvider(ProviderId.LrcMux, 0, wordContent("dari lrcmux", ProbeSource.LrcMux))
+        assertEquals("dari amll", teks(repo(listOf(amll, mux)).ambil()))
     }
 
     @Test

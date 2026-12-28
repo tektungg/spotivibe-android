@@ -44,7 +44,7 @@ class AmllProvider(
                 .build(),
         )
         if (!get.isSuccessful) return@probeCatching get.failureProbe()
-        amllProbe(get.body, query.trackId)
+        amllProbe(get.body, query, id)
     }
 
     private companion object {
@@ -67,10 +67,11 @@ internal fun pickAmllId(searchJson: String, query: TrackQuery): Long? {
 }
 
 /** Respons `/v1/lyrics/get` jadi probe. TTML rusak berarti tidak ada lirik yang bisa dipakai. */
-internal fun amllProbe(getJson: String, trackId: String): ProviderProbe {
+internal fun amllProbe(getJson: String, query: TrackQuery, itemId: Long): ProviderProbe {
     val ttml = ProviderJson.parse<AmllGetResponse>(getJson)?.data?.lyrics ?: return ProviderProbe.Absent
     val parsed = parseTtml(ttml) ?: return ProviderProbe.Absent
-    val result = parsed.toLyricsResult(trackId)
+    val result = parsed.toLyricsResult(query.trackId).copy(answerId = "amll:$itemId")
     if (!result.hasContent) return ProviderProbe.Absent
-    return ProviderProbe.Content(result, parsed.durationSec, ProbeSource.Amll)
+    // Lagu Spotify hanya lolos pickAmllId lewat ID-nya, jadi rekamannya pasti.
+    return ProviderProbe.Content(result, parsed.durationSec, ProbeSource.Amll, exactTrack = query.spotifyId != null)
 }

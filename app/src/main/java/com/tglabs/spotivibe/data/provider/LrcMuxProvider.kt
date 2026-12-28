@@ -7,14 +7,16 @@ import com.tglabs.spotivibe.domain.ProviderProbe
 import com.tglabs.spotivibe.domain.SyncedLine
 import com.tglabs.spotivibe.domain.SyncedWord
 import com.tglabs.spotivibe.domain.insertInterludeMarkers
+import com.tglabs.spotivibe.domain.tracksMatch
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 
 /**
  * LRCMux (api.lrcmux.dev): agregator yang mengembalikan JSON per baris dengan
- * kata bertimer mulai DAN akhir. Pencocokannya dikerjakan di server lewat
- * artis, judul, dan durasi.
+ * kata bertimer mulai DAN akhir. Servernya mencocokkan artis, judul, dan durasi,
+ * tapi kadang mengembalikan lagu lain, jadi judul dan artis jawabannya diperiksa
+ * lagi di sini. 404-nya berarti "belum ada", lihat [ProviderProbe.Unconfirmed].
  */
 class LrcMuxProvider(
     private val client: OkHttpClient,
@@ -33,8 +35,7 @@ class LrcMuxProvider(
                 .addQueryParameter("level", "word")
                 .build(),
         )
-        if (!res.isSuccessful) return@probeCatching res.failureProbe()
-        lrcMuxProbe(res.body, query.trackId)
+        lrcMuxAnswer(res, query)
     }
 
     private companion object {
@@ -42,13 +43,28 @@ class LrcMuxProvider(
     }
 }
 
-/** Respons `/get` jadi probe. */
-internal fun lrcMuxProbe(json: String, trackId: String): ProviderProbe {
+internal fun lrcMuxAnswer(res: Fetched, query: TrackQuery): ProviderProbe = when {
+    res.isSuccessful -> lrcMuxProbe(res.body, query)
+    res.code == HTTP_NOT_FOUND -> ProviderProbe.Unconfirmed
+    else -> res.failureProbe()
+}
+
+/** Respons `/get` jadi probe. Metadata yang hilang tidak bisa diperiksa, jadi dipercaya. */
+internal fun lrcMuxProbe(json: String, query: TrackQuery): ProviderProbe {
     val response = ProviderJson.parse<LrcMuxResponse>(json) ?: return ProviderProbe.Absent
+    val track = response.track
+    if (track?.title != null && !tracksMatch(query.title, query.artist, track.title, track.artist ?: query.artist)) {
+        return ProviderProbe.Absent
+    }
     val lines = response.lines.orEmpty().mapNotNull { it.toSyncedLine() }.sortedBy { it.timeMs }
     if (lines.isEmpty()) return ProviderProbe.Absent
-    val result = LyricsResult(trackId = trackId, synced = insertInterludeMarkers(lines), plain = null)
-    return ProviderProbe.Content(result, response.track?.duration, ProbeSource.LrcMux)
+    val result = LyricsResult(
+        trackId = query.trackId,
+        synced = insertInterludeMarkers(lines),
+        plain = null,
+        answerId = "lrcmux:${track?.isrc ?: query.trackId}",
+    )
+    return ProviderProbe.Content(result, track?.duration, ProbeSource.LrcMux)
 }
 
 /**

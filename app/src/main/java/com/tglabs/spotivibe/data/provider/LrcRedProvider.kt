@@ -41,7 +41,7 @@ class LrcRedProvider(
         val doc = client.fetch(url)
         if (!doc.isSuccessful) return@probeCatching doc.failureProbe()
         val parsed = parseTtml(doc.body) ?: return@probeCatching ProviderProbe.Absent
-        val result = parsed.toLyricsResult(query.trackId)
+        val result = parsed.toLyricsResult(query.trackId).copy(answerId = lrcRedAnswerId(url))
         if (!result.hasContent) return@probeCatching ProviderProbe.Absent
         ProviderProbe.Content(result, pick.duration ?: parsed.durationMs?.let { it / MS_PER_SECOND }, ProbeSource.LrcRed)
     }
@@ -82,6 +82,9 @@ internal fun allowedLrcRedUrl(raw: String): HttpUrl? {
     if (!url.isHttps) return null
     return url.takeIf { it.host == LRC_RED_HOST }
 }
+
+/** Nama berkas liriknya, unik per rekaman (ISRC). */
+internal fun lrcRedAnswerId(url: HttpUrl): String = "lrcred:${url.pathSegments.last()}"
 
 private const val TIMING_WORD = "word"
 private const val LRC_RED_HOST = "lrc.red"

@@ -76,6 +76,7 @@ fun sourceAction(entry: SourceEntry, inUse: ProviderId?): SourceAction = when {
 fun sourceStatusLabel(entry: SourceEntry): String = when (val o = entry.outcome) {
     is SourceOutcome.Found -> tierLabel(o.tier) + (entry.durationSec?.let { " · ${formatDuration(it.toInt())}" } ?: "")
     SourceOutcome.NotFound -> "No lyrics"
+    SourceOutcome.Unconfirmed -> "No answer yet"
     is SourceOutcome.Failed -> "Failed · ${describeFailure(o.reason)}"
     SourceOutcome.Skipped -> "Paused after errors"
     SourceOutcome.NotAsked -> "Not asked yet"

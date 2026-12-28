@@ -40,7 +40,7 @@ class LyricsSelectionRepositoryTest {
 
     private class NoDisk : LyricsDiskCache {
         override fun get(trackId: String): LyricsResult? = null
-        override fun put(result: LyricsResult) {}
+        override fun put(result: LyricsResult, confirmed: Boolean) {}
     }
 
     private fun synced(nama: String, durasi: Double?) =

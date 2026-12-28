@@ -46,8 +46,15 @@ sealed interface LyricsLookup {
      */
     data class Found(val result: LyricsResult, val probe: ProbeSource) : LyricsLookup
 
-    /** Boleh di-cache negatif: jawabannya stabil untuk beberapa waktu. */
-    data object NotFound : LyricsLookup
+    /**
+     * Boleh di-cache negatif: jawabannya stabil untuk beberapa waktu.
+     *
+     * [confirmed] true kalau SEMUA sumber sudah menjawab "tidak ada". False
+     * kalau LRCLIB bilang tidak ada tapi sumber lain gagal atau belum punya
+     * jawaban; tetap di-cache, dengan masa berlaku lebih pendek
+     * ([UNCONFIRMED_TTL_MS]).
+     */
+    data class NotFound(val confirmed: Boolean = true) : LyricsLookup
 
     /** JANGAN di-cache dalam bentuk apapun. Percobaan berikutnya bisa berhasil. */
     data class Unavailable(val reason: String) : LyricsLookup
@@ -121,7 +128,7 @@ fun probeFromHttpFailure(httpCode: Int): LrclibProbe =
  */
 fun cacheEntryFor(trackId: String, lookup: LyricsLookup): LyricsResult? = when (lookup) {
     is LyricsLookup.Found -> lookup.result
-    LyricsLookup.NotFound -> LyricsResult(trackId = trackId, synced = null, plain = null)
+    is LyricsLookup.NotFound -> LyricsResult(trackId = trackId, synced = null, plain = null)
     is LyricsLookup.Unavailable -> null
 }
 

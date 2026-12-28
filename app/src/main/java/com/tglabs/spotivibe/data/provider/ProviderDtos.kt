@@ -66,7 +66,12 @@ internal data class LrcMuxResponse(
 )
 
 @JsonClass(generateAdapter = false)
-internal data class LrcMuxTrack(val duration: Double? = null)
+internal data class LrcMuxTrack(
+    val isrc: String? = null,
+    val title: String? = null,
+    val artist: String? = null,
+    val duration: Double? = null,
+)
 
 @JsonClass(generateAdapter = false)
 internal data class LrcMuxLine(

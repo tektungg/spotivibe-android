@@ -87,7 +87,7 @@ class LyricsOfflineTest {
     ) : LyricsDiskCache {
         val ditulis = mutableListOf<LyricsResult>()
         override fun get(trackId: String): LyricsResult? = segar
-        override fun put(result: LyricsResult) {
+        override fun put(result: LyricsResult, confirmed: Boolean) {
             ditulis += result
             segar = result
         }

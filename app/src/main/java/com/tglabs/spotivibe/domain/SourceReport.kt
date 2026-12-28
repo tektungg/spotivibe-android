@@ -16,6 +16,9 @@ import androidx.compose.runtime.Immutable
 sealed interface SourceOutcome {
     data class Found(val tier: TimingTier) : SourceOutcome
     data object NotFound : SourceOutcome
+
+    /** Terjangkau tapi belum punya jawaban; bertanya lagi nanti masuk akal. */
+    data object Unconfirmed : SourceOutcome
     data class Failed(val reason: String) : SourceOutcome
 
     /** Tidak ditanya karena sumber ini sedang dijeda setelah gagal berturut-turut. */
@@ -32,6 +35,8 @@ data class SourceEntry(
     /** Lirik yang didapat, hanya untuk [SourceOutcome.Found]. */
     val result: LyricsResult? = null,
     val durationSec: Double? = null,
+    /** Lama sumber ini menjawab. Null kalau tidak sempat menjawab. */
+    val elapsedMs: Long? = null,
 )
 
 @Immutable
@@ -41,6 +46,7 @@ data class SourceReport(
     val entries: List<SourceEntry>,
     /** Sumber yang liriknya dipakai, null kalau tidak ada yang berisi. */
     val winner: ProviderId?,
+    val winReason: WinReason? = null,
 ) {
     val failures: List<SourceEntry> get() = entries.filter { it.outcome is SourceOutcome.Failed }
 }
@@ -57,6 +63,7 @@ val ProviderId.displayName: String
 fun ProviderProbe.toOutcome(): SourceOutcome = when (this) {
     is ProviderProbe.Content -> SourceOutcome.Found(timingTier(result))
     ProviderProbe.Absent -> SourceOutcome.NotFound
+    ProviderProbe.Unconfirmed -> SourceOutcome.Unconfirmed
     is ProviderProbe.Failed -> SourceOutcome.Failed(reason)
 }
 
@@ -85,6 +92,7 @@ fun sourceReportOf(
             },
             result = content?.result,
             durationSec = content?.durationSec,
+            elapsedMs = answer?.elapsedMs,
         )
     }
     return SourceReport(trackId, entries, winner)
@@ -93,6 +101,33 @@ fun sourceReportOf(
 /** Report dengan satu sumber diperbarui, misalnya setelah ditanya ulang oleh user. */
 fun SourceReport.with(entry: SourceEntry): SourceReport =
     copy(entries = (entries.filterNot { it.id == entry.id } + entry).sortedBy { it.id.rank })
+
+/**
+ * Satu baris log per lookup: jawaban, tulisan, id, dan lama tiap sumber, lalu
+ * siapa yang menang dan kenapa. Cukup untuk menjelaskan kenapa sebuah lagu
+ * mendapat lirik yang salah. TIDAK PERNAH memuat teks lirik.
+ */
+fun lookupTrace(report: SourceReport): String {
+    val sources = report.entries.joinToString("; ") { e ->
+        "${e.id.displayName} ${traceOutcome(e)}" + (e.elapsedMs?.let { " $it ms" } ?: "")
+    }
+    val winner = report.winner?.displayName ?: "none"
+    val reason = report.winReason?.let { " (${it.label})" }.orEmpty()
+    return redact("Lyrics pick ${report.trackId}: $sources -> $winner$reason")
+}
+
+private fun traceOutcome(entry: SourceEntry): String = when (val o = entry.outcome) {
+    is SourceOutcome.Found -> listOf(
+        o.tier.name.lowercase(),
+        entry.result?.let(::dominantScript)?.name?.lowercase() ?: "-",
+        entry.result?.answerId ?: "-",
+    ).joinToString(" ")
+    SourceOutcome.NotFound -> "missing"
+    SourceOutcome.Unconfirmed -> "no answer yet"
+    is SourceOutcome.Failed -> "failed (${o.reason})"
+    SourceOutcome.Skipped -> "paused"
+    SourceOutcome.NotAsked -> "cancelled"
+}
 
 /**
  * Alasan gagal dalam kata-kata user. Alasan mentahnya pesan exception atau

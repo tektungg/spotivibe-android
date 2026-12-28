@@ -28,7 +28,9 @@ import java.util.concurrent.atomic.AtomicInteger
 interface LyricsDiskCache {
     /** Entri yang masih dalam masa TTL. Null kalau tidak ada atau sudah basi. */
     fun get(trackId: String): LyricsResult?
-    fun put(result: LyricsResult)
+
+    /** [confirmed] hanya berarti untuk hasil kosong: semua sumber sudah memastikannya. */
+    fun put(result: LyricsResult, confirmed: Boolean = true)
 
     /**
      * Entri BERISI berapa pun umurnya, untuk cadangan saat jaringan tidak bisa
@@ -49,7 +51,8 @@ interface LyricsDiskCache {
  * TTL (kapan lirik ditanyakan ulang ke LRCLIB):
  * - Positive (track ketemu, [LyricsResult.hasContent] true) → 30 hari.
  * - Negative (kosong, biar nggak spam LRCLIB tiap kali user replay track yang
- *   memang tidak punya lirik) → 1 hari.
+ *   memang tidak punya lirik) → 6 jam, atau 1 jam kalau belum dipastikan semua
+ *   sumber.
  *
  * Entri yang lewat TTL TIDAK dihapus saat dibaca. [get] menganggapnya miss,
  * tapi [getStale] masih bisa menyajikannya sebagai cadangan offline. Berkas
@@ -104,7 +107,7 @@ class LyricsCache internal constructor(
     /** Ambil cache kalau ada dan belum lewat TTL. Return null kalau miss/basi/corrupt. */
     override fun get(trackId: String): LyricsResult? {
         val entry = read(trackId) ?: return null
-        if (isCacheExpired(entry.cachedAt, nowMs(), entry.hasContent)) {
+        if (isCacheExpired(entry.cachedAt, nowMs(), entry.hasContent, entry.confirmed)) {
             // Sengaja TIDAK dihapus: berkas ini cadangan untuk getStale() saat
             // offline. Dulu dihapus di sini, dan lagu yang liriknya sudah lama
             // tersimpan justru kehilangan liriknya saat sinyal hilang.
@@ -150,7 +153,7 @@ class LyricsCache internal constructor(
     }
 
     /** Simpan hasil ke disk. Tidak throw — log saja kalau gagal. */
-    override fun put(result: LyricsResult) {
+    override fun put(result: LyricsResult, confirmed: Boolean) {
         ensureMigrated()
         try {
             val entry = CachedEntry(
@@ -159,6 +162,8 @@ class LyricsCache internal constructor(
                 hasContent = result.hasContent,
                 cachedAt = nowMs(),
                 selectionVersion = LYRICS_SELECTION_VERSION,
+                answerId = result.answerId,
+                confirmed = confirmed,
             )
             fileFor(result.trackId).writeText(adapter.toJson(entry))
             maybeSweep()
@@ -262,11 +267,16 @@ class LyricsCache internal constructor(
          * berkas lama tetap terbaca, lalu diperlakukan basi oleh [get].
          */
         val selectionVersion: Int = 0,
+        /** [LyricsResult.answerId]. Null di berkas lama. */
+        val answerId: String? = null,
+        /** False = hasil kosong yang belum dipastikan semua sumber. */
+        val confirmed: Boolean = true,
     ) {
         fun toLyricsResult(trackId: String): LyricsResult = LyricsResult(
             trackId = trackId,
             synced = synced?.map { it.toLine() }?.withPositionalIds(),
             plain = plain,
+            answerId = answerId,
         )
     }
 

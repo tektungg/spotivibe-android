@@ -1,6 +1,7 @@
 package com.tglabs.spotivibe.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -93,5 +94,36 @@ class SourceReportTest {
         assertEquals("A", joinNames(listOf("A")))
         assertEquals("A and B", joinNames(listOf("A", "B")))
         assertEquals("A, B and C", joinNames(listOf("A", "B", "C")))
+    }
+
+    // ── Satu baris log ───────────────────────────────────────────
+
+    @Test
+    fun `jejak menyebut jawaban tiap sumber dan alasan pemenang tanpa teks lirik`() {
+        val rahasia = "baris rahasia"
+        val baris = LyricsResult("t", listOf(SyncedLine(0, 0, rahasia)), null, answerId = "amll:7")
+        val r = sourceReportOf(
+            trackId = "t",
+            answers = listOf(
+                ProviderAnswer(ProviderId.Lrclib, ProviderProbe.Failed("http_503"), 420),
+                ProviderAnswer(ProviderId.LrcMux, ProviderProbe.Unconfirmed, 80),
+                ProviderAnswer(ProviderId.Amll, ProviderProbe.Content(baris, 200.0, ProbeSource.Amll, exactTrack = true), 300),
+            ),
+            raced = listOf(ProviderId.Amll, ProviderId.LrcRed, ProviderId.LrcMux, ProviderId.Lrclib),
+            skipped = emptyList(),
+            winner = ProviderId.Amll,
+        ).copy(winReason = WinReason.ExactTrack)
+        assertEquals(
+            "Lyrics pick t: AMLL line latin amll:7 300 ms; lrc.red cancelled; LRCMux no answer yet 80 ms; " +
+                "LRCLIB failed (http_503) 420 ms -> AMLL (exact track)",
+            lookupTrace(r),
+        )
+        assertFalse(lookupTrace(r).contains(rahasia))
+    }
+
+    @Test
+    fun `jejak tanpa pemenang`() {
+        val r = sourceReportOf("t", emptyList(), emptyList(), listOf(ProviderId.Amll), null)
+        assertEquals("Lyrics pick t: AMLL paused -> none", lookupTrace(r))
     }
 }

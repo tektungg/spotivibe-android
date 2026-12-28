@@ -9,6 +9,7 @@ import com.tglabs.spotivibe.domain.SyncedLine
 import com.tglabs.spotivibe.domain.combineProbes
 import com.tglabs.spotivibe.domain.isInterlude
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,17 +53,25 @@ class ProviderParsingTest {
 
     @Test
     fun `amll get jadi lirik per kata dengan durasi dari TTML`() {
-        val probe = amllProbe(fixture("amll_get.json"), query.trackId) as ProviderProbe.Content
+        val probe = amllProbe(fixture("amll_get.json"), query, 42) as ProviderProbe.Content
         assertEquals(ProbeSource.Amll, probe.probe)
         assertEquals(200.0, probe.durationSec!!, 0.001)
         assertEquals("Baris satu", probe.result.synced?.single()?.text)
         assertEquals(query.trackId, probe.result.trackId)
+        assertEquals("amll:42", probe.result.answerId)
+    }
+
+    @Test
+    fun `amll hanya dianggap lagu persis kalau cocok lewat ID Spotify`() {
+        fun persis(q: TrackQuery) = (amllProbe(fixture("amll_get.json"), q, 42) as ProviderProbe.Content).exactTrack
+        assertTrue(persis(query))
+        assertFalse(persis(query.copy(trackId = "media:0123456789abcdef")))
     }
 
     @Test
     fun `amll tanpa lirik atau TTML rusak berarti tidak ada`() {
-        assertEquals(ProviderProbe.Absent, amllProbe("""{"status":200,"data":{}}""", query.trackId))
-        assertEquals(ProviderProbe.Absent, amllProbe("""{"data":{"lyrics":"<tt><p>"}}""", query.trackId))
+        assertEquals(ProviderProbe.Absent, amllProbe("""{"status":200,"data":{}}""", query, 42))
+        assertEquals(ProviderProbe.Absent, amllProbe("""{"data":{"lyrics":"<tt><p>"}}""", query, 42))
     }
 
     // ── lrc.red ──────────────────────────────────────────────────
@@ -98,7 +107,7 @@ class ProviderParsingTest {
 
     @Test
     fun `lrcmux jadi baris per kata dengan penanda jeda`() {
-        val probe = lrcMuxProbe(fixture("lrcmux.json"), query.trackId) as ProviderProbe.Content
+        val probe = lrcMuxProbe(fixture("lrcmux.json"), query) as ProviderProbe.Content
         val lines = probe.result.synced!!
         assertEquals(ProbeSource.LrcMux, probe.probe)
         assertEquals(200.0, probe.durationSec!!, 0.001)
@@ -112,9 +121,31 @@ class ProviderParsingTest {
 
     @Test
     fun `lrcmux kosong atau rusak berarti tidak ada`() {
-        assertEquals(ProviderProbe.Absent, lrcMuxProbe("""{"lines":[]}""", query.trackId))
-        assertEquals(ProviderProbe.Absent, lrcMuxProbe("""{"title":"Not Found","status":404}""", query.trackId))
-        assertEquals(ProviderProbe.Absent, lrcMuxProbe("<html>", query.trackId))
+        assertEquals(ProviderProbe.Absent, lrcMuxProbe("""{"lines":[]}""", query))
+        assertEquals(ProviderProbe.Absent, lrcMuxProbe("""{"title":"Not Found","status":404}""", query))
+        assertEquals(ProviderProbe.Absent, lrcMuxProbe("<html>", query))
+    }
+
+    /** REGRESI: dulu hanya durasinya yang dinilai, jadi lagu lain bisa menang. */
+    @Test
+    fun `lrcmux yang mengembalikan lagu lain ditolak`() {
+        val json = fixture("lrcmux.json")
+        assertEquals(ProviderProbe.Absent, lrcMuxProbe(json, query.copy(title = "Save Your Tears")))
+        assertEquals(ProviderProbe.Absent, lrcMuxProbe(json, query.copy(artist = "Artis Lain")))
+        assertTrue(lrcMuxProbe(json, query.copy(artist = "")) is ProviderProbe.Content)
+    }
+
+    @Test
+    fun `lrcmux 404 berarti belum ada dan bukan kegagalan`() {
+        assertEquals(ProviderProbe.Unconfirmed, lrcMuxAnswer(Fetched(404, "", null), query))
+        assertEquals(ProviderProbe.Failed("http_500"), lrcMuxAnswer(Fetched(500, "", null), query))
+    }
+
+    @Test
+    fun `id jawaban lrcmux dari ISRC lalu dari lagunya`() {
+        fun id(json: String) = (lrcMuxProbe(json, query) as ProviderProbe.Content).result.answerId
+        assertEquals("lrcmux:USUG11904206", id(fixture("lrcmux.json")))
+        assertEquals("lrcmux:${query.trackId}", id("""{"lines":[{"text":"teks buatan","start":1000}]}"""))
     }
 
     // ── LRCLIB ───────────────────────────────────────────────────

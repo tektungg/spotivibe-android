@@ -74,6 +74,23 @@ class LyricsCacheTest {
         assertEquals(SyncedLine(id = 0, timeMs = 1_000, text = "halo", words = listOf(SyncedWord(1_000, "halo"))), baris)
     }
 
+    @Test
+    fun `id jawaban selamat lewat disk`() {
+        val c = cache()
+        c.put(lirik().copy(answerId = "lrclib:7"))
+        assertEquals("lrclib:7", c.get("spotify:track:a")?.answerId)
+    }
+
+    @Test
+    fun `hasil kosong yang belum pasti ditanyakan ulang lebih cepat`() {
+        val c = cache()
+        c.put(kosong("spotify:track:a"), confirmed = true)
+        c.put(kosong("spotify:track:b"), confirmed = false)
+        sekarang += 2 * hari / 24
+        assertEquals(false, c.get("spotify:track:a")?.hasContent)
+        assertNull(c.get("spotify:track:b"))
+    }
+
     // ── TTL vs cadangan basi ─────────────────────────────────────
 
     @Test

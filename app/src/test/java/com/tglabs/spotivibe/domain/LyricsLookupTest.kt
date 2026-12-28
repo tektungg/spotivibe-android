@@ -73,7 +73,7 @@ class LyricsLookupTest {
     @Test
     fun `kedua probe absent berarti NotFound dan boleh di-cache`() {
         assertEquals(
-            LyricsLookup.NotFound,
+            LyricsLookup.NotFound(),
             putusan(LrclibProbe.Absent, LrclibProbe.Absent),
         )
     }
@@ -170,7 +170,7 @@ class LyricsLookupTest {
 
     @Test
     fun `NotFound ditulis sebagai penanda kosong untuk TTL negatif`() {
-        val entry = cacheEntryFor(trackId, LyricsLookup.NotFound)
+        val entry = cacheEntryFor(trackId, LyricsLookup.NotFound())
         assertEquals(trackId, entry?.trackId)
         assertEquals(false, entry?.hasContent)
     }

@@ -52,9 +52,8 @@ private val LyricsCandidate.isSynced: Boolean get() = !result.synced.isNullOrEmp
 fun LyricsCandidate.isRejectedBy(target: SelectionTarget): Boolean =
     result.answerId != null && result.answerId in target.rejectedIds
 
-/** Artis yang tidak dilaporkan player tidak bisa dibandingkan, jadi hanya judulnya yang dituntut. */
 private fun LyricsCandidate.isSameTrack(target: SelectionTarget): Boolean =
-    titlesMatch(target.title, title) && (target.artist.isBlank() || artistsMatch(target.artist, artist))
+    tracksMatch(target.title, target.artist, title, artist)
 
 private fun LyricsCandidate.durationDelta(target: SelectionTarget): Double {
     val wanted = target.durationSec?.takeIf { it > 0.0 } ?: return 0.0

@@ -62,4 +62,4 @@ internal suspend fun probeCatching(label: String, block: suspend () -> ProviderP
     }
 
 private val HTTP_OK_RANGE = 200..299
-private const val HTTP_NOT_FOUND = 404
+internal const val HTTP_NOT_FOUND = 404
